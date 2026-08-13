@@ -15,6 +15,10 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import com.example.arcanomovil.data.ApiClient
+import com.example.arcanomovil.data.HistorialPedidoResponseDto
 import com.example.arcanomovil.data.EstadoMesa
 import com.example.arcanomovil.data.EstadoOrdenPhone
 import com.example.arcanomovil.data.MockAuthRepository
@@ -73,11 +77,13 @@ class ShellActivity : AppCompatActivity() {
                     true
                 }
                 R.id.nav_ordenes -> {
-                    showStub(getString(R.string.stub_ordenes), textoOrdenesPorRol())
+                    // MODIFICADO: Ahora el despachador también abre la pantalla real de órdenes
+                    showOrdenes()
                     true
                 }
                 R.id.nav_historial -> {
-                    if (rol == Rol.Administrador) showHistorial()
+                    // MODIFICADO: Permite que el Despachador vea el historial consumiendo la API
+                    if (rol == Rol.Administrador || rol == Rol.Despachador) showHistorial()
                     else showStub(getString(R.string.stub_historial), "Consulta de órdenes procesadas (simulado).")
                     true
                 }
@@ -364,6 +370,8 @@ class ShellActivity : AppCompatActivity() {
 
         val lista = view.findViewById<LinearLayout>(R.id.listaOrdenes)
         val vacio = view.findViewById<TextView>(R.id.tvVacio)
+
+        // Aquí eventualmente conectarán la API para órdenes activas.
         val activas = MockOrdenesRepository.activas()
         if (activas.isEmpty()) {
             vacio.visibility = View.VISIBLE
@@ -373,36 +381,6 @@ class ShellActivity : AppCompatActivity() {
                 lista.addView(buildOrdenItem(orden, lista))
             }
         }
-        contentContainer.addView(view)
-    }
-
-    private fun showHistorial() {
-        contentContainer.removeAllViews()
-        val view = layoutInflater.inflate(R.layout.content_historial, contentContainer, false)
-        bindHeader(view, getString(R.string.titulo_historial))
-
-        val lista = view.findViewById<LinearLayout>(R.id.listaHistorial)
-        val vacio = view.findViewById<TextView>(R.id.tvVacio)
-        val etBuscar = view.findViewById<EditText>(R.id.etBuscar)
-
-        fun render(query: String) {
-            lista.removeAllViews()
-            val items = MockOrdenesRepository.buscarHistorial(query)
-            vacio.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-            for (orden in items) {
-                lista.addView(buildOrdenItem(orden, lista))
-            }
-        }
-
-        etBuscar.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                render(s?.toString().orEmpty())
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-
-        render("")
         contentContainer.addView(view)
     }
 
@@ -417,6 +395,88 @@ class ShellActivity : AppCompatActivity() {
 
         val tvEstado = item.findViewById<TextView>(R.id.tvEstado)
         bindEstadoOrden(tvEstado, orden.estado)
+
+        // =====================================================================
+        // INTEGRACIÓN DESPACHADOR: Al hacer clic envía la orden al reloj (.NET API)
+        // =====================================================================
+        item.setOnClickListener {
+            if (rol == Rol.Despachador && orden.estado != EstadoOrdenPhone.Listo) {
+                // Se extrae el ID numérico de la orden
+                val idApi = orden.id.filter { it.isDigit() }.toIntOrNull() ?: 0
+                actualizarEstadoApi(idApi)
+            }
+        }
+
+        return item
+    }
+
+    private fun actualizarEstadoApi(pedidoId: Int) {
+        lifecycleScope.launch {
+            try {
+                // Envía el estado exacto "Lista para entregar" al backend .NET
+                val response = ApiClient.apiService.actualizarEstado(pedidoId, "Lista para entregar")
+                if (response.isSuccessful) {
+                    Toast.makeText(this@ShellActivity, "¡Orden lista! Reloj notificado.", Toast.LENGTH_LONG).show()
+                    showOrdenes() // Refresca la vista
+                } else {
+                    Toast.makeText(this@ShellActivity, "Error al actualizar estado", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@ShellActivity, "Error de red conectando al servidor", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    // =====================================================================
+    // INTEGRACIÓN DESPACHADOR: Consumir Historial Real desde .NET API
+    // =====================================================================
+    private fun showHistorial() {
+        contentContainer.removeAllViews()
+        val view = layoutInflater.inflate(R.layout.content_historial, contentContainer, false)
+        bindHeader(view, getString(R.string.titulo_historial))
+
+        val lista = view.findViewById<LinearLayout>(R.id.listaHistorial)
+        val vacio = view.findViewById<TextView>(R.id.tvVacio)
+
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.apiService.obtenerHistorialDia()
+                if (response.isSuccessful && response.body() != null) {
+                    val historial = response.body()!!
+                    vacio.visibility = if (historial.isEmpty()) View.VISIBLE else View.GONE
+
+                    lista.removeAllViews()
+                    for (ordenDto in historial) {
+                        lista.addView(buildHistorialItemApi(ordenDto, lista))
+                    }
+                } else {
+                    Toast.makeText(this@ShellActivity, "Fallo al cargar historial de la nube", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@ShellActivity, "Error de red al traer historial", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        contentContainer.addView(view)
+    }
+
+    private fun buildHistorialItemApi(dto: HistorialPedidoResponseDto, parent: LinearLayout): View {
+        val item = layoutInflater.inflate(R.layout.item_orden, parent, false)
+
+        item.findViewById<TextView>(R.id.tvMesa).text = "Mesero: ${dto.nombreMesero}"
+        item.findViewById<TextView>(R.id.tvOrden).text = "Orden #${dto.pedidoId}"
+        item.findViewById<TextView>(R.id.tvFecha).text = dto.fecha.split("T").firstOrNull() ?: dto.fecha
+
+        val productosStr = dto.productos.joinToString(", ")
+        item.findViewById<TextView>(R.id.tvTotal).text = if (productosStr.length > 25) productosStr.take(25) + "..." else productosStr
+
+        val tvEstado = item.findViewById<TextView>(R.id.tvEstado)
+        tvEstado.text = dto.estado
+
+        // Estilo visual del historial consumido
+        tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_desp_fg))
+        tvEstado.setBackgroundResource(R.drawable.bg_chip_desp)
+
         return item
     }
 

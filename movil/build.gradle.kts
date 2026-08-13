@@ -32,6 +32,8 @@ android {
 }
 
 dependencies {
+    implementation("com.squareup.retrofit2:retrofit:2.9.0")
+    implementation("com.squareup.retrofit2:converter-gson:2.9.0")
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.appcompat)

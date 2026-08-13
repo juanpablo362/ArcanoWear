@@ -54,3 +54,11 @@ data class OrdenPhone(
     val total: Double,
     val fecha: String
 )
+
+data class HistorialPedidoResponseDto(
+    val pedidoId: Int,
+    val nombreMesero: String,
+    val fecha: String,
+    val estado: String,
+    val productos: List<String>
+)
