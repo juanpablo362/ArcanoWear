@@ -29,6 +29,10 @@ import com.example.arcanomovil.data.Rol
 import com.example.arcanomovil.data.SessionRepository
 import com.example.arcanomovil.data.Usuario
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.example.arcanomovil.data.AdminApiClient
+import com.example.arcanomovil.data.UsuariosResult
+import android.util.Patterns
+import com.example.arcanomovil.data.CrearUsuarioResult
 
 class ShellActivity : AppCompatActivity() {
 
@@ -127,17 +131,83 @@ class ShellActivity : AppCompatActivity() {
     }
 
     private fun showUsuarios() {
+
         contentContainer.removeAllViews()
-        val view = layoutInflater.inflate(R.layout.content_usuarios, contentContainer, false)
-        bindHeader(view, getString(R.string.titulo_usuarios), getString(R.string.btn_nuevo)) {
+
+        val view = layoutInflater.inflate(
+            R.layout.content_usuarios,
+            contentContainer,
+            false
+        )
+
+        bindHeader(
+            view,
+            getString(R.string.titulo_usuarios),
+            getString(R.string.btn_nuevo)
+        ) {
             showUsuarioForm(null)
         }
 
-        val lista = view.findViewById<LinearLayout>(R.id.listaUsuarios)
-        for (usuario in MockUsuariosRepository.todos()) {
-            lista.addView(buildUsuarioItem(usuario))
-        }
+        val lista =
+            view.findViewById<LinearLayout>(
+                R.id.listaUsuarios
+            )
+
         contentContainer.addView(view)
+
+        val token = SessionRepository.accessToken
+
+        if (token.isNullOrBlank()) {
+
+            Toast.makeText(
+                this,
+                "No se encontró la sesión.",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        AdminApiClient.listarUsuariosAsync(
+            token
+        ) { result ->
+
+            runOnUiThread {
+
+                when (result) {
+
+                    is UsuariosResult.Ok -> {
+
+                        lista.removeAllViews()
+
+                        for (usuario in result.usuarios) {
+
+                            lista.addView(
+                                buildUsuarioItem(usuario)
+                            )
+                        }
+
+                        if (result.usuarios.isEmpty()) {
+
+                            Toast.makeText(
+                                this,
+                                "No hay usuarios registrados.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+
+                    is UsuariosResult.Error -> {
+
+                        Toast.makeText(
+                            this,
+                            result.mensaje,
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
     }
 
     private fun buildUsuarioItem(usuario: Usuario): View {
@@ -233,29 +303,168 @@ class ShellActivity : AppCompatActivity() {
         }
 
         btnGuardar.setOnClickListener {
-            val nombreVal = etNombre.text.toString().trim()
-            val correoVal = etCorreo.text.toString().trim()
-            val passVal = etPassword.text.toString()
-            if (nombreVal.isEmpty() || correoVal.isEmpty() || passVal.isEmpty()) {
-                Toast.makeText(this, "Completa todos los campos", Toast.LENGTH_SHORT).show()
+
+            val nombreVal =
+                etNombre.text.toString().trim()
+
+            val correoVal =
+                etCorreo.text.toString().trim()
+
+            val passVal =
+                etPassword.text.toString()
+
+            // ========================
+            // VALIDACIONES
+            // ========================
+
+            if (nombreVal.isEmpty()) {
+
+                etNombre.error =
+                    "Ingresa el nombre"
+
+                etNombre.requestFocus()
+
                 return@setOnClickListener
             }
-            val rolSel = when (spRol.selectedItemPosition) {
-                0 -> Rol.Administrador
-                1 -> Rol.Despachador
-                else -> Rol.Operador
+
+            if (correoVal.isEmpty()) {
+
+                etCorreo.error =
+                    "Ingresa el correo"
+
+                etCorreo.requestFocus()
+
+                return@setOnClickListener
             }
-            val usuario = Usuario(
-                id = existente?.id ?: MockUsuariosRepository.nextId(),
-                nombre = nombreVal,
-                correo = correoVal,
-                password = passVal,
-                rol = rolSel,
-                activo = existente?.activo ?: true
-            )
-            MockUsuariosRepository.guardar(usuario)
-            Toast.makeText(this, R.string.usuario_guardado, Toast.LENGTH_SHORT).show()
-            showUsuarios()
+
+            if (!Patterns.EMAIL_ADDRESS
+                    .matcher(correoVal)
+                    .matches()
+            ) {
+
+                etCorreo.error =
+                    "Ingresa un correo válido"
+
+                etCorreo.requestFocus()
+
+                return@setOnClickListener
+            }
+
+            /*
+             * Por ahora estamos conectando
+             * solamente NUEVO USUARIO.
+             */
+            if (existente == null) {
+
+                if (passVal.isEmpty()) {
+
+                    etPassword.error =
+                        "Ingresa una contraseña"
+
+                    etPassword.requestFocus()
+
+                    return@setOnClickListener
+                }
+
+                if (passVal.length < 8) {
+
+                    etPassword.error =
+                        "La contraseña debe tener al menos 8 caracteres"
+
+                    etPassword.requestFocus()
+
+                    return@setOnClickListener
+                }
+            }
+
+            // ========================
+            // ROL
+            // ========================
+
+            val rolSel =
+                when (spRol.selectedItemPosition) {
+
+                    0 -> Rol.Administrador
+
+                    1 -> Rol.Despachador
+
+                    else -> Rol.Operador
+                }
+
+            // ========================
+            // CREAR NUEVO
+            // ========================
+
+            if (existente == null) {
+
+                val token =
+                    SessionRepository.accessToken
+
+                if (token.isNullOrBlank()) {
+
+                    Toast.makeText(
+                        this,
+                        "No se encontró la sesión.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+
+                    return@setOnClickListener
+                }
+
+                // Evitar doble clic mientras
+                // se está guardando.
+                btnGuardar.isEnabled = false
+
+                AdminApiClient.crearUsuarioAsync(
+                    token = token,
+                    nombre = nombreVal,
+                    correo = correoVal,
+                    password = passVal,
+                    rol = rolSel
+                ) { result ->
+
+                    runOnUiThread {
+
+                        when (result) {
+
+                            is CrearUsuarioResult.Ok -> {
+
+                                Toast.makeText(
+                                    this,
+                                    "Usuario creado correctamente",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+
+                                showUsuarios()
+                            }
+
+                            is CrearUsuarioResult.Error -> {
+
+                                btnGuardar.isEnabled = true
+
+                                Toast.makeText(
+                                    this,
+                                    result.mensaje,
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                }
+
+                return@setOnClickListener
+            }
+
+            // ===================================
+            // EDICIÓN
+            // Todavía sigue pendiente de conectar
+            // ===================================
+
+            Toast.makeText(
+                this,
+                "La edición se conectará en el siguiente paso.",
+                Toast.LENGTH_SHORT
+            ).show()
         }
 
         btnCancelar.setOnClickListener { showUsuarios() }
