@@ -76,3 +76,11 @@ data class OrdenPhone(
     val hora: String,
     val productos: List<LineaOrden>
 )
+
+data class HistorialPedidoResponseDto(
+    val pedidoId: Int,
+    val nombreMesero: String,
+    val fecha: String,
+    val estado: String,
+    val productos: List<String>
+)

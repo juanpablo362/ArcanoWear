@@ -15,9 +15,13 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.example.arcanomovil.data.AdminUsuariosApiClient
+import com.example.arcanomovil.data.ApiClient
 import com.example.arcanomovil.data.ApiResult
+import com.example.arcanomovil.data.HistorialPedidoResponseDto
 import com.example.arcanomovil.data.EstadoMesa
+import kotlinx.coroutines.launch
 import com.example.arcanomovil.data.EstadoOrdenPhone
 import com.example.arcanomovil.data.LineaOrden
 import com.example.arcanomovil.data.MetodoPago
@@ -700,7 +704,57 @@ class ShellActivity : AppCompatActivity() {
         contentContainer.addView(view)
     }
 
+    private fun buildOrdenItem(orden: OrdenPhone, parent: LinearLayout): View {
+        val item = layoutInflater.inflate(R.layout.item_orden, parent, false)
+        item.findViewById<TextView>(R.id.tvMesa).text = getString(R.string.mesa_format, orden.mesa)
+        item.findViewById<TextView>(R.id.tvOrden).text =
+            getString(R.string.orden_format, orden.numeroOrden)
+        item.findViewById<TextView>(R.id.tvFecha).text = orden.fecha
+        item.findViewById<TextView>(R.id.tvTotal).text =
+            getString(R.string.precio_format, orden.total)
+
+        val tvEstado = item.findViewById<TextView>(R.id.tvEstado)
+        bindEstadoOrden(tvEstado, orden.estado)
+
+        // =====================================================================
+        // INTEGRACIÓN DESPACHADOR: Al hacer clic envía la orden al reloj (.NET API)
+        // =====================================================================
+        item.setOnClickListener {
+            if (rol == Rol.Despachador && orden.estado != EstadoOrdenPhone.Listo) {
+                // Se extrae el ID numérico de la orden
+                val idApi = orden.id.filter { it.isDigit() }.toIntOrNull() ?: 0
+                actualizarEstadoApi(idApi)
+            }
+        }
+
+        return item
+    }
+
+    private fun actualizarEstadoApi(pedidoId: Int) {
+        lifecycleScope.launch {
+            try {
+                // Envía el estado exacto "Lista para entregar" al backend .NET
+                val response = ApiClient.apiService.actualizarEstado(pedidoId, "Lista para entregar")
+                if (response.isSuccessful) {
+                    Toast.makeText(this@ShellActivity, "¡Orden lista! Reloj notificado.", Toast.LENGTH_LONG).show()
+                    showGestionOrdenes()
+                } else {
+                    Toast.makeText(this@ShellActivity, "Error al actualizar estado", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@ShellActivity, "Error de red conectando al servidor", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun showHistorial() {
+        when (rol) {
+            Rol.Administrador, Rol.Despachador -> showHistorialApi()
+            else -> showHistorialMock()
+        }
+    }
+
+    private fun showHistorialMock() {
         contentContainer.removeAllViews()
         val view = layoutInflater.inflate(R.layout.content_historial, contentContainer, false)
         bindHeader(view, getString(R.string.titulo_historial))
@@ -730,17 +784,53 @@ class ShellActivity : AppCompatActivity() {
         contentContainer.addView(view)
     }
 
-    private fun buildOrdenItem(orden: OrdenPhone, parent: LinearLayout): View {
+    private fun showHistorialApi() {
+        contentContainer.removeAllViews()
+        val view = layoutInflater.inflate(R.layout.content_historial, contentContainer, false)
+        bindHeader(view, getString(R.string.titulo_historial))
+
+        val lista = view.findViewById<LinearLayout>(R.id.listaHistorial)
+        val vacio = view.findViewById<TextView>(R.id.tvVacio)
+
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.apiService.obtenerHistorialDia()
+                if (response.isSuccessful && response.body() != null) {
+                    val historial = response.body()!!
+                    vacio.visibility = if (historial.isEmpty()) View.VISIBLE else View.GONE
+
+                    lista.removeAllViews()
+                    for (ordenDto in historial) {
+                        lista.addView(buildHistorialItemApi(ordenDto, lista))
+                    }
+                } else {
+                    Toast.makeText(this@ShellActivity, "Fallo al cargar historial de la nube", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@ShellActivity, "Error de red al traer historial", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        contentContainer.addView(view)
+    }
+
+    private fun buildHistorialItemApi(dto: HistorialPedidoResponseDto, parent: LinearLayout): View {
         val item = layoutInflater.inflate(R.layout.item_orden, parent, false)
-        item.findViewById<TextView>(R.id.tvMesa).text = getString(R.string.mesa_format, orden.mesa)
-        item.findViewById<TextView>(R.id.tvOrden).text =
-            getString(R.string.orden_format, orden.numeroOrden)
-        item.findViewById<TextView>(R.id.tvFecha).text = orden.fecha
-        item.findViewById<TextView>(R.id.tvTotal).text =
-            getString(R.string.precio_format, orden.total)
+
+        item.findViewById<TextView>(R.id.tvMesa).text = "Mesero: ${dto.nombreMesero}"
+        item.findViewById<TextView>(R.id.tvOrden).text = "Orden #${dto.pedidoId}"
+        item.findViewById<TextView>(R.id.tvFecha).text = dto.fecha.split("T").firstOrNull() ?: dto.fecha
+
+        val productosStr = dto.productos.joinToString(", ")
+        item.findViewById<TextView>(R.id.tvTotal).text = if (productosStr.length > 25) productosStr.take(25) + "..." else productosStr
 
         val tvEstado = item.findViewById<TextView>(R.id.tvEstado)
-        bindEstadoOrden(tvEstado, orden.estado)
+        tvEstado.text = dto.estado
+
+        // Estilo visual del historial consumido
+        tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_desp_fg))
+        tvEstado.setBackgroundResource(R.drawable.bg_chip_desp)
+
         return item
     }
 
