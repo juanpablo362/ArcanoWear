@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Patterns
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.ArrayAdapter
@@ -16,17 +17,27 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import com.example.arcanomovil.data.AdminUsuariosApiClient
+import com.example.arcanomovil.data.ActualizarUsuarioResult
+import com.example.arcanomovil.data.AdminApiClient
 import com.example.arcanomovil.data.ApiClient
-import com.example.arcanomovil.data.ApiResult
+import com.example.arcanomovil.data.CambiarEstadoMesaResult
+import com.example.arcanomovil.data.CrearMesaResult
+import com.example.arcanomovil.data.CrearUsuarioResult
 import com.example.arcanomovil.data.EstadoMesa
 import com.example.arcanomovil.data.EstadoOrdenPhone
+import com.example.arcanomovil.data.HistorialApiClient
 import com.example.arcanomovil.data.HistorialPedidoResponseDto
+import com.example.arcanomovil.data.HistorialResult
 import com.example.arcanomovil.data.LineaOrden
+import com.example.arcanomovil.data.MesasApiClient
+import com.example.arcanomovil.data.MesasResult
 import com.example.arcanomovil.data.MetodoPago
-import com.example.arcanomovil.data.MockMesasRepository
 import com.example.arcanomovil.data.MockOrdenesRepository
 import com.example.arcanomovil.data.MockProductosRepository
+import com.example.arcanomovil.data.OrdenPhone
+import com.example.arcanomovil.data.ToggleUsuarioResult
+import com.example.arcanomovil.data.Usuario
+import com.example.arcanomovil.data.UsuariosResult
 import com.example.arcanomovil.data.CerrarMesaDto
 import com.example.arcanomovil.data.CuentaMesaDto
 import com.example.arcanomovil.data.MesaCobroPendienteDto
@@ -39,7 +50,6 @@ import com.example.arcanomovil.data.ProductoDto
 import com.example.arcanomovil.data.ProductoMenu
 import com.example.arcanomovil.data.Rol
 import com.example.arcanomovil.data.SessionRepository
-import com.example.arcanomovil.data.UsuarioAdminApi
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import kotlinx.coroutines.launch
 
@@ -53,7 +63,6 @@ class ShellActivity : AppCompatActivity() {
     private lateinit var rol: Rol
 
     private var editingUserId: String? = null
-    private var usuariosAdminCache: List<UsuarioAdminApi> = emptyList()
     private var filtroGestion: EstadoOrdenPhone? = null
     private var mesaSeleccionadaId: Int? = null
     private val cantidadesMenu = mutableMapOf<Int, Int>()
@@ -149,73 +158,58 @@ class ShellActivity : AppCompatActivity() {
     private fun showUsuarios() {
         contentContainer.removeAllViews()
         val view = layoutInflater.inflate(R.layout.content_usuarios, contentContainer, false)
-        bindHeader(view, getString(R.string.titulo_usuarios), getString(R.string.btn_nuevo)) { showUsuarioForm(null) }
-        val lista = view.findViewById<LinearLayout>(R.id.listaUsuarios)
-        val loading = TextView(this).apply {
-            text = getString(R.string.cargando_usuarios)
-            setTextColor(ContextCompat.getColor(this@ShellActivity, R.color.arcano_muted))
-            textSize = 14f
-            setPadding(8, 24, 8, 24)
+        bindHeader(view, getString(R.string.titulo_usuarios), getString(R.string.btn_nuevo)) {
+            showUsuarioForm(null)
         }
-        lista.addView(loading)
+        val lista = view.findViewById<LinearLayout>(R.id.listaUsuarios)
         contentContainer.addView(view)
 
-        AdminUsuariosApiClient.listarAsync { result ->
+        val token = SessionRepository.accessToken
+        if (token.isNullOrBlank()) {
+            Toast.makeText(this, "No se encontró la sesión.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        AdminApiClient.listarUsuariosAsync(token) { result ->
             runOnUiThread {
                 lista.removeAllViews()
                 when (result) {
-                    is ApiResult.Ok -> {
-                        usuariosAdminCache = result.data
-                        if (result.data.isEmpty()) {
-                            lista.addView(TextView(this).apply {
-                                text = getString(R.string.sin_usuarios)
-                                setTextColor(ContextCompat.getColor(this@ShellActivity, R.color.arcano_muted))
-                            })
+                    is UsuariosResult.Ok -> {
+                        if (result.usuarios.isEmpty()) {
+                            Toast.makeText(this, "No hay usuarios registrados.", Toast.LENGTH_SHORT).show()
                         } else {
-                            for (usuario in result.data) {
+                            for (usuario in result.usuarios) {
                                 lista.addView(buildUsuarioItem(usuario))
                             }
                         }
                     }
-                    is ApiResult.Error -> {
-                        Toast.makeText(this, result.mensaje, Toast.LENGTH_LONG).show()
-                        lista.addView(TextView(this).apply {
-                            text = result.mensaje
-                            setTextColor(ContextCompat.getColor(this@ShellActivity, R.color.arcano_red))
-                        })
-                    }
+                    is UsuariosResult.Error -> Toast.makeText(this, result.mensaje, Toast.LENGTH_LONG).show()
                 }
             }
         }
     }
 
-    private fun buildUsuarioItem(usuarioApi: UsuarioAdminApi): View {
-        val usuario = usuarioApi.aUsuarioLocal()
+    private fun buildUsuarioItem(usuario: Usuario): View {
         val item = layoutInflater.inflate(R.layout.item_usuario, contentContainer, false)
         item.findViewById<TextView>(R.id.tvAvatar).text = usuario.iniciales()
         item.findViewById<TextView>(R.id.tvNombre).text = usuario.nombre
         item.findViewById<TextView>(R.id.tvCorreo).text = usuario.correo
         val tvRol = item.findViewById<TextView>(R.id.tvRol)
-        when (usuarioApi.tipo.trim().lowercase()) {
-            "administrador" -> {
+        when (usuario.rol) {
+            Rol.Administrador -> {
                 tvRol.text = getString(R.string.rol_admin)
                 tvRol.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_admin_fg))
                 tvRol.setBackgroundResource(R.drawable.bg_chip_admin)
             }
-            "despachador" -> {
+            Rol.Despachador -> {
                 tvRol.text = getString(R.string.rol_despachador)
                 tvRol.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_desp_fg))
                 tvRol.setBackgroundResource(R.drawable.bg_chip_desp)
             }
-            "operador" -> {
+            Rol.Operador -> {
                 tvRol.text = getString(R.string.rol_operador)
                 tvRol.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_op_fg))
                 tvRol.setBackgroundResource(R.drawable.bg_chip_op)
-            }
-            else -> {
-                tvRol.text = usuarioApi.tipo
-                tvRol.setTextColor(ContextCompat.getColor(this, R.color.arcano_muted))
-                tvRol.setBackgroundResource(R.drawable.bg_chip_desp)
             }
         }
 
@@ -232,13 +226,13 @@ class ShellActivity : AppCompatActivity() {
         }
 
         item.findViewById<TextView>(R.id.btnEditar).setOnClickListener {
-            showUsuarioForm(usuarioApi.id.toString())
+            showUsuarioForm(usuario)
         }
         return item
     }
 
-    private fun showUsuarioForm(userId: String?) {
-        editingUserId = userId
+    private fun showUsuarioForm(existente: Usuario?) {
+        editingUserId = existente?.id
         contentContainer.removeAllViews()
         val view = layoutInflater.inflate(R.layout.content_usuario_form, contentContainer, false)
         val tvTitulo = view.findViewById<TextView>(R.id.tvFormTitulo)
@@ -250,101 +244,142 @@ class ShellActivity : AppCompatActivity() {
         val btnGuardar = view.findViewById<TextView>(R.id.btnGuardar)
         val btnCancelar = view.findViewById<TextView>(R.id.btnCancelarForm)
 
-        val rolesApi = listOf("Administrador", "Despachador", "Operador")
-        val rolesLabel = listOf(
+        val roles = listOf(
             getString(R.string.rol_admin),
             getString(R.string.rol_despachador),
             getString(R.string.rol_operador)
         )
-        spRol.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, rolesLabel)
-
-        val existente = userId?.toIntOrNull()?.let { id ->
-            usuariosAdminCache.find { it.id == id }
-        }
+        spRol.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, roles)
 
         if (existente != null) {
             tvTitulo.text = getString(R.string.titulo_editar_usuario)
             etNombre.setText(existente.nombre)
-            etCorreo.setText(existente.email)
-            etPassword.hint = getString(R.string.hint_password_opcional)
+            etCorreo.setText(existente.correo)
+            etPassword.setText("")
+            etPassword.hint = "Nueva contraseña (opcional)"
             spRol.setSelection(
-                when (existente.tipo.trim().lowercase()) {
-                    "administrador" -> 0
-                    "despachador" -> 1
-                    else -> 2
+                when (existente.rol) {
+                    Rol.Administrador -> 0
+                    Rol.Despachador -> 1
+                    Rol.Operador -> 2
                 }
             )
             btnToggle.visibility = View.VISIBLE
             btnToggle.text = if (existente.activo) getString(R.string.desactivar) else getString(R.string.activar)
             btnToggle.setOnClickListener {
+                val token = SessionRepository.accessToken
+                if (token.isNullOrBlank()) {
+                    Toast.makeText(this, "No se encontró la sesión.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 btnToggle.isEnabled = false
-                AdminUsuariosApiClient.toggleAsync(existente.id) { result ->
+                AdminApiClient.toggleUsuarioAsync(token, existente.id) { result ->
                     runOnUiThread {
-                        btnToggle.isEnabled = true
                         when (result) {
-                            is ApiResult.Ok -> {
-                                Toast.makeText(this, R.string.usuario_estado_ok, Toast.LENGTH_SHORT).show()
+                            is ToggleUsuarioResult.Ok -> {
+                                Toast.makeText(this, "Estado del usuario actualizado", Toast.LENGTH_SHORT).show()
                                 showUsuarios()
                             }
-                            is ApiResult.Error -> Toast.makeText(this, result.mensaje, Toast.LENGTH_LONG).show()
+                            is ToggleUsuarioResult.Error -> {
+                                btnToggle.isEnabled = true
+                                Toast.makeText(this, result.mensaje, Toast.LENGTH_LONG).show()
+                            }
                         }
                     }
                 }
             }
         } else {
             tvTitulo.text = getString(R.string.titulo_nuevo_usuario)
+            etPassword.hint = getString(R.string.hint_password)
         }
 
         btnGuardar.setOnClickListener {
             val nombreVal = etNombre.text.toString().trim()
             val correoVal = etCorreo.text.toString().trim()
             val passVal = etPassword.text.toString()
-            val tipo = rolesApi.getOrElse(spRol.selectedItemPosition) { "Operador" }
 
-            if (nombreVal.isEmpty() || correoVal.isEmpty()) {
-                Toast.makeText(this, R.string.completa_nombre_correo, Toast.LENGTH_SHORT).show()
+            if (nombreVal.isEmpty()) {
+                etNombre.error = "Ingresa el nombre"
+                etNombre.requestFocus()
                 return@setOnClickListener
             }
-            if (existente == null && passVal.length < 4) {
-                Toast.makeText(this, R.string.password_minima, Toast.LENGTH_SHORT).show()
+            if (correoVal.isEmpty()) {
+                etCorreo.error = "Ingresa el correo"
+                etCorreo.requestFocus()
                 return@setOnClickListener
             }
-            if (existente != null && passVal.isNotEmpty() && passVal.length < 4) {
-                Toast.makeText(this, R.string.password_minima, Toast.LENGTH_SHORT).show()
+            if (!Patterns.EMAIL_ADDRESS.matcher(correoVal).matches()) {
+                etCorreo.error = "Ingresa un correo válido"
+                etCorreo.requestFocus()
+                return@setOnClickListener
+            }
+
+            val rolSel = when (spRol.selectedItemPosition) {
+                0 -> Rol.Administrador
+                1 -> Rol.Despachador
+                else -> Rol.Operador
+            }
+
+            val token = SessionRepository.accessToken
+            if (token.isNullOrBlank()) {
+                Toast.makeText(this, "No se encontró la sesión.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            if (existente == null) {
+                if (passVal.isEmpty()) {
+                    etPassword.error = "Ingresa una contraseña"
+                    etPassword.requestFocus()
+                    return@setOnClickListener
+                }
+                if (passVal.length < 8) {
+                    etPassword.error = "La contraseña debe tener al menos 8 caracteres"
+                    etPassword.requestFocus()
+                    return@setOnClickListener
+                }
+                btnGuardar.isEnabled = false
+                AdminApiClient.crearUsuarioAsync(token, nombreVal, correoVal, passVal, rolSel) { result ->
+                    runOnUiThread {
+                        when (result) {
+                            is CrearUsuarioResult.Ok -> {
+                                Toast.makeText(this, "Usuario creado correctamente", Toast.LENGTH_SHORT).show()
+                                showUsuarios()
+                            }
+                            is CrearUsuarioResult.Error -> {
+                                btnGuardar.isEnabled = true
+                                Toast.makeText(this, result.mensaje, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+                return@setOnClickListener
+            }
+
+            if (passVal.isNotEmpty() && passVal.length < 8) {
+                etPassword.error = "La contraseña debe tener al menos 8 caracteres"
+                etPassword.requestFocus()
                 return@setOnClickListener
             }
 
             btnGuardar.isEnabled = false
-            if (existente == null) {
-                AdminUsuariosApiClient.crearAsync(nombreVal, correoVal, passVal, tipo) { result ->
-                    runOnUiThread {
-                        btnGuardar.isEnabled = true
-                        when (result) {
-                            is ApiResult.Ok -> {
-                                Toast.makeText(this, R.string.usuario_guardado, Toast.LENGTH_SHORT).show()
-                                showUsuarios()
-                            }
-                            is ApiResult.Error -> Toast.makeText(this, result.mensaje, Toast.LENGTH_LONG).show()
+            AdminApiClient.actualizarUsuarioAsync(
+                token = token,
+                id = existente.id,
+                nombre = nombreVal,
+                correo = correoVal,
+                password = passVal,
+                rol = rolSel,
+                activo = existente.activo
+            ) { result ->
+                runOnUiThread {
+                    when (result) {
+                        is ActualizarUsuarioResult.Ok -> {
+                            Toast.makeText(this, "Usuario actualizado correctamente", Toast.LENGTH_SHORT).show()
+                            showUsuarios()
                         }
-                    }
-                }
-            } else {
-                AdminUsuariosApiClient.actualizarAsync(
-                    id = existente.id,
-                    nombre = nombreVal,
-                    email = correoVal,
-                    tipo = tipo,
-                    activo = existente.activo,
-                    password = passVal.ifBlank { null }
-                ) { result ->
-                    runOnUiThread {
-                        btnGuardar.isEnabled = true
-                        when (result) {
-                            is ApiResult.Ok -> {
-                                Toast.makeText(this, R.string.usuario_guardado, Toast.LENGTH_SHORT).show()
-                                showUsuarios()
-                            }
-                            is ApiResult.Error -> Toast.makeText(this, result.mensaje, Toast.LENGTH_LONG).show()
+                        is ActualizarUsuarioResult.Error -> {
+                            btnGuardar.isEnabled = true
+                            Toast.makeText(this, result.mensaje, Toast.LENGTH_LONG).show()
                         }
                     }
                 }
@@ -357,23 +392,99 @@ class ShellActivity : AppCompatActivity() {
     private fun showMesas() {
         contentContainer.removeAllViews()
         val view = layoutInflater.inflate(R.layout.content_mesas, contentContainer, false)
-        bindHeader(view, getString(R.string.titulo_mesas), getString(R.string.btn_nueva_mesa)) {
-            MockMesasRepository.agregar(); Toast.makeText(this, R.string.mesa_agregada, Toast.LENGTH_SHORT).show(); showMesas()
-        }
         val lista = view.findViewById<LinearLayout>(R.id.listaMesas)
-        for (mesa in MockMesasRepository.todas()) {
-            val item = layoutInflater.inflate(R.layout.item_mesa, lista, false)
-            item.findViewById<TextView>(R.id.tvMesa).text = getString(R.string.mesa_format, mesa.numero)
-            val tvEstado = item.findViewById<TextView>(R.id.tvEstadoMesa)
-            when (mesa.estado) {
-                EstadoMesa.Disponible -> { tvEstado.text = getString(R.string.mesa_disponible); tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_op_fg)); tvEstado.setBackgroundResource(R.drawable.bg_chip_op) }
-                EstadoMesa.Ocupada -> { tvEstado.text = getString(R.string.mesa_ocupada); tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_amber)); tvEstado.setBackgroundResource(R.drawable.bg_chip_amber) }
-                EstadoMesa.Reservada -> { tvEstado.text = getString(R.string.mesa_reservada); tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_desp_fg)); tvEstado.setBackgroundResource(R.drawable.bg_chip_desp) }
+        var numerosMesasActuales: List<Int> = emptyList()
+        var mesasCargadas = false
+
+        bindHeader(view, getString(R.string.titulo_mesas), getString(R.string.btn_nueva_mesa)) {
+            if (!mesasCargadas) {
+                Toast.makeText(this, "Espera a que terminen de cargar las mesas.", Toast.LENGTH_SHORT).show()
+                return@bindHeader
             }
-            item.setOnClickListener { MockMesasRepository.cicloEstado(mesa.id); showMesas() }
-            lista.addView(item)
+            val token = SessionRepository.accessToken
+            if (token.isNullOrBlank()) {
+                Toast.makeText(this, "No se encontró la sesión.", Toast.LENGTH_SHORT).show()
+                return@bindHeader
+            }
+            val siguienteNumero = (numerosMesasActuales.maxOrNull() ?: 0) + 1
+            MesasApiClient.crearMesaAsync(token, siguienteNumero) { result ->
+                runOnUiThread {
+                    when (result) {
+                        is CrearMesaResult.Ok -> {
+                            Toast.makeText(this, "Mesa $siguienteNumero creada", Toast.LENGTH_SHORT).show()
+                            showMesas()
+                        }
+                        is CrearMesaResult.Error -> Toast.makeText(this, result.mensaje, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
         }
+
         contentContainer.addView(view)
+        val token = SessionRepository.accessToken
+        if (token.isNullOrBlank()) {
+            Toast.makeText(this, "No se encontró la sesión.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        MesasApiClient.listarMesasAsync(token) { result ->
+            runOnUiThread {
+                when (result) {
+                    is MesasResult.Ok -> {
+                        numerosMesasActuales = result.mesas.map { it.numero }
+                        mesasCargadas = true
+                        lista.removeAllViews()
+                        for (mesa in result.mesas) {
+                            val item = layoutInflater.inflate(R.layout.item_mesa, lista, false)
+                            item.findViewById<TextView>(R.id.tvMesa).text =
+                                getString(R.string.mesa_format, mesa.numero)
+                            val tvEstado = item.findViewById<TextView>(R.id.tvEstadoMesa)
+                            when (mesa.estado) {
+                                EstadoMesa.Disponible -> {
+                                    tvEstado.text = getString(R.string.mesa_disponible)
+                                    tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_op_fg))
+                                    tvEstado.setBackgroundResource(R.drawable.bg_chip_op)
+                                }
+                                EstadoMesa.Ocupada -> {
+                                    tvEstado.text = getString(R.string.mesa_ocupada)
+                                    tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_amber))
+                                    tvEstado.setBackgroundResource(R.drawable.bg_chip_amber)
+                                }
+                                EstadoMesa.Reservada -> {
+                                    tvEstado.text = getString(R.string.mesa_reservada)
+                                    tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_desp_fg))
+                                    tvEstado.setBackgroundResource(R.drawable.bg_chip_desp)
+                                }
+                            }
+                            item.setOnClickListener {
+                                val nuevoEstado = when (mesa.estado) {
+                                    EstadoMesa.Disponible -> EstadoMesa.Ocupada
+                                    EstadoMesa.Ocupada -> EstadoMesa.Reservada
+                                    EstadoMesa.Reservada -> EstadoMesa.Disponible
+                                }
+                                item.isEnabled = false
+                                MesasApiClient.cambiarEstadoAsync(token, mesa.id, nuevoEstado) { cambioResult ->
+                                    runOnUiThread {
+                                        when (cambioResult) {
+                                            is CambiarEstadoMesaResult.Ok -> showMesas()
+                                            is CambiarEstadoMesaResult.Error -> {
+                                                item.isEnabled = true
+                                                Toast.makeText(this, cambioResult.mensaje, Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            lista.addView(item)
+                        }
+                        if (result.mesas.isEmpty()) {
+                            Toast.makeText(this, "No hay mesas registradas.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    is MesasResult.Error -> Toast.makeText(this, result.mensaje, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     // ================================================================
@@ -875,10 +986,78 @@ class ShellActivity : AppCompatActivity() {
     // ================================================================
     private fun showHistorial() {
         when (rol) {
-            Rol.Administrador, Rol.Despachador -> showHistorialApi()
+            Rol.Administrador -> showHistorialAdmin()
+            Rol.Despachador -> showHistorialApi()
             Rol.Operador -> showHistorialOperadorApi()
             else -> showHistorialMock()
         }
+    }
+
+    private fun showHistorialAdmin() {
+        contentContainer.removeAllViews()
+        val view = layoutInflater.inflate(R.layout.content_historial, contentContainer, false)
+        bindHeader(view, getString(R.string.titulo_historial))
+        val lista = view.findViewById<LinearLayout>(R.id.listaHistorial)
+        val vacio = view.findViewById<TextView>(R.id.tvVacio)
+        val etBuscar = view.findViewById<EditText>(R.id.etBuscar)
+        var historialActual: List<OrdenPhone> = emptyList()
+
+        fun render(query: String) {
+            lista.removeAllViews()
+            val q = query.trim().lowercase()
+            val items = if (q.isEmpty()) {
+                historialActual
+            } else {
+                historialActual.filter {
+                    it.mesa.toString().contains(q) || it.numeroOrden.toString().contains(q)
+                }
+            }
+            vacio.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+            for (orden in items) {
+                lista.addView(buildOrdenItem(orden, lista))
+            }
+        }
+
+        etBuscar.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                render(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        contentContainer.addView(view)
+        val token = SessionRepository.accessToken
+        if (token.isNullOrBlank()) {
+            Toast.makeText(this, "No se encontró la sesión.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        HistorialApiClient.obtenerHistorialAsync(token) { result ->
+            runOnUiThread {
+                when (result) {
+                    is HistorialResult.Ok -> {
+                        historialActual = result.ordenes
+                        render(etBuscar.text?.toString().orEmpty())
+                    }
+                    is HistorialResult.Error -> {
+                        historialActual = emptyList()
+                        render("")
+                        Toast.makeText(this, result.mensaje, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildOrdenItem(orden: OrdenPhone, parent: LinearLayout): View {
+        val item = layoutInflater.inflate(R.layout.item_orden, parent, false)
+        item.findViewById<TextView>(R.id.tvMesa).text = getString(R.string.mesa_format, orden.mesa)
+        item.findViewById<TextView>(R.id.tvOrden).text = getString(R.string.orden_format, orden.numeroOrden)
+        item.findViewById<TextView>(R.id.tvFecha).text = orden.fecha
+        item.findViewById<TextView>(R.id.tvTotal).text = getString(R.string.precio_format, orden.total)
+        bindEstadoOrden(item.findViewById(R.id.tvEstado), orden.estado)
+        return item
     }
 
     private fun showHistorialOperadorApi() {
