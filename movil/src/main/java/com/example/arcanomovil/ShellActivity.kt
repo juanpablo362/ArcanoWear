@@ -1201,9 +1201,16 @@ class ShellActivity : AppCompatActivity() {
         item.findViewById<TextView>(R.id.tvOrden).text = "Orden #${dto.pedidoId}"
         item.findViewById<TextView>(R.id.tvFecha).text = dto.fecha.split("T").firstOrNull() ?: dto.fecha
 
-        val productosStr = dto.productos.joinToString(", ")
+        val productosStr = dto.productos.joinToString("\n")
+        val tvProductos = item.findViewById<TextView>(R.id.tvProductos)
+        if (productosStr.isNotBlank()) {
+            tvProductos.visibility = View.VISIBLE
+            tvProductos.text = productosStr
+        } else {
+            tvProductos.visibility = View.GONE
+        }
         item.findViewById<TextView>(R.id.tvTotal).text =
-            if (productosStr.length > 25) productosStr.take(25) + "..." else productosStr
+            getString(R.string.precio_format, dto.total)
 
         val tvEstado = item.findViewById<TextView>(R.id.tvEstado)
         bindEstadoOrden(tvEstado, estadoApiToEnum(dto.estado))

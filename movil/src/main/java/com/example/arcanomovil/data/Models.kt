@@ -87,7 +87,8 @@ data class HistorialPedidoResponseDto(
     val fecha: String,
     val estado: String,
     val productos: List<String>,
-    val numeroMesa: Int? = null
+    val numeroMesa: Int? = null,
+    val total: Double = 0.0
 )
 
 data class OrdenSalonGestionDto(
