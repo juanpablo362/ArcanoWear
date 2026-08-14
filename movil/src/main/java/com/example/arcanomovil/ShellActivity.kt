@@ -15,22 +15,26 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.example.arcanomovil.data.AdminUsuariosApiClient
+import com.example.arcanomovil.data.ApiClient
 import com.example.arcanomovil.data.ApiResult
 import com.example.arcanomovil.data.EstadoMesa
 import com.example.arcanomovil.data.EstadoOrdenPhone
+import com.example.arcanomovil.data.HistorialPedidoResponseDto
 import com.example.arcanomovil.data.LineaOrden
 import com.example.arcanomovil.data.MetodoPago
 import com.example.arcanomovil.data.MockMesasRepository
 import com.example.arcanomovil.data.MockOrdenesRepository
 import com.example.arcanomovil.data.MockProductosRepository
 import com.example.arcanomovil.data.OrdenPhone
+import com.example.arcanomovil.data.PedidoDashboardDto
 import com.example.arcanomovil.data.ProductoMenu
 import com.example.arcanomovil.data.Rol
 import com.example.arcanomovil.data.SessionRepository
-import com.example.arcanomovil.data.Usuario
 import com.example.arcanomovil.data.UsuarioAdminApi
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import kotlinx.coroutines.launch
 
 class ShellActivity : AppCompatActivity() {
 
@@ -129,13 +133,13 @@ class ShellActivity : AppCompatActivity() {
         }
     }
 
+    // ================================================================
+    // USUARIOS Y MESAS
+    // ================================================================
     private fun showUsuarios() {
         contentContainer.removeAllViews()
         val view = layoutInflater.inflate(R.layout.content_usuarios, contentContainer, false)
-        bindHeader(view, getString(R.string.titulo_usuarios), getString(R.string.btn_nuevo)) {
-            showUsuarioForm(null)
-        }
-
+        bindHeader(view, getString(R.string.titulo_usuarios), getString(R.string.btn_nuevo)) { showUsuarioForm(null) }
         val lista = view.findViewById<LinearLayout>(R.id.listaUsuarios)
         val loading = TextView(this).apply {
             text = getString(R.string.cargando_usuarios)
@@ -181,7 +185,6 @@ class ShellActivity : AppCompatActivity() {
         item.findViewById<TextView>(R.id.tvAvatar).text = usuario.iniciales()
         item.findViewById<TextView>(R.id.tvNombre).text = usuario.nombre
         item.findViewById<TextView>(R.id.tvCorreo).text = usuario.correo
-
         val tvRol = item.findViewById<TextView>(R.id.tvRol)
         when (usuarioApi.tipo.trim().lowercase()) {
             "administrador" -> {
@@ -228,7 +231,6 @@ class ShellActivity : AppCompatActivity() {
         editingUserId = userId
         contentContainer.removeAllViews()
         val view = layoutInflater.inflate(R.layout.content_usuario_form, contentContainer, false)
-
         val tvTitulo = view.findViewById<TextView>(R.id.tvFormTitulo)
         val etNombre = view.findViewById<EditText>(R.id.etNombre)
         val etCorreo = view.findViewById<EditText>(R.id.etCorreo)
@@ -263,11 +265,7 @@ class ShellActivity : AppCompatActivity() {
                 }
             )
             btnToggle.visibility = View.VISIBLE
-            btnToggle.text = if (existente.activo) {
-                getString(R.string.desactivar)
-            } else {
-                getString(R.string.activar)
-            }
+            btnToggle.text = if (existente.activo) getString(R.string.desactivar) else getString(R.string.activar)
             btnToggle.setOnClickListener {
                 btnToggle.isEnabled = false
                 AdminUsuariosApiClient.toggleAsync(existente.id) { result ->
@@ -342,7 +340,6 @@ class ShellActivity : AppCompatActivity() {
                 }
             }
         }
-
         btnCancelar.setOnClickListener { showUsuarios() }
         contentContainer.addView(view)
     }
@@ -351,43 +348,27 @@ class ShellActivity : AppCompatActivity() {
         contentContainer.removeAllViews()
         val view = layoutInflater.inflate(R.layout.content_mesas, contentContainer, false)
         bindHeader(view, getString(R.string.titulo_mesas), getString(R.string.btn_nueva_mesa)) {
-            MockMesasRepository.agregar()
-            Toast.makeText(this, R.string.mesa_agregada, Toast.LENGTH_SHORT).show()
-            showMesas()
+            MockMesasRepository.agregar(); Toast.makeText(this, R.string.mesa_agregada, Toast.LENGTH_SHORT).show(); showMesas()
         }
-
         val lista = view.findViewById<LinearLayout>(R.id.listaMesas)
         for (mesa in MockMesasRepository.todas()) {
             val item = layoutInflater.inflate(R.layout.item_mesa, lista, false)
-            item.findViewById<TextView>(R.id.tvMesa).text =
-                getString(R.string.mesa_format, mesa.numero)
+            item.findViewById<TextView>(R.id.tvMesa).text = getString(R.string.mesa_format, mesa.numero)
             val tvEstado = item.findViewById<TextView>(R.id.tvEstadoMesa)
             when (mesa.estado) {
-                EstadoMesa.Disponible -> {
-                    tvEstado.text = getString(R.string.mesa_disponible)
-                    tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_op_fg))
-                    tvEstado.setBackgroundResource(R.drawable.bg_chip_op)
-                }
-                EstadoMesa.Ocupada -> {
-                    tvEstado.text = getString(R.string.mesa_ocupada)
-                    tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_amber))
-                    tvEstado.setBackgroundResource(R.drawable.bg_chip_amber)
-                }
-                EstadoMesa.Reservada -> {
-                    tvEstado.text = getString(R.string.mesa_reservada)
-                    tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_desp_fg))
-                    tvEstado.setBackgroundResource(R.drawable.bg_chip_desp)
-                }
+                EstadoMesa.Disponible -> { tvEstado.text = getString(R.string.mesa_disponible); tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_op_fg)); tvEstado.setBackgroundResource(R.drawable.bg_chip_op) }
+                EstadoMesa.Ocupada -> { tvEstado.text = getString(R.string.mesa_ocupada); tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_amber)); tvEstado.setBackgroundResource(R.drawable.bg_chip_amber) }
+                EstadoMesa.Reservada -> { tvEstado.text = getString(R.string.mesa_reservada); tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_desp_fg)); tvEstado.setBackgroundResource(R.drawable.bg_chip_desp) }
             }
-            item.setOnClickListener {
-                MockMesasRepository.cicloEstado(mesa.id)
-                showMesas()
-            }
+            item.setOnClickListener { MockMesasRepository.cicloEstado(mesa.id); showMesas() }
             lista.addView(item)
         }
         contentContainer.addView(view)
     }
 
+    // ================================================================
+    // NAVEGACIÓN DE ÓRDENES
+    // ================================================================
     private fun showOrdenesPorRol() {
         when (rol) {
             Rol.Operador -> showNuevaOrden()
@@ -483,27 +464,25 @@ class ShellActivity : AppCompatActivity() {
     ): View {
         val item = layoutInflater.inflate(R.layout.item_producto_menu, parent, false)
         item.findViewById<TextView>(R.id.tvNombreProducto).text = producto.nombre
-        item.findViewById<TextView>(R.id.tvPrecioProducto).text =
-            getString(R.string.precio_format, producto.precio)
+        item.findViewById<TextView>(R.id.tvPrecioProducto).text = getString(R.string.precio_format, producto.precio)
         val tvCantidad = item.findViewById<TextView>(R.id.tvCantidad)
-        fun sync() {
-            tvCantidad.text = (cantidadesMenu[producto.id] ?: 0).toString()
-        }
+        fun sync() { tvCantidad.text = (cantidadesMenu[producto.id] ?: 0).toString() }
         sync()
         item.findViewById<TextView>(R.id.btnMas).setOnClickListener {
             cantidadesMenu[producto.id] = (cantidadesMenu[producto.id] ?: 0) + 1
-            sync()
-            onChange()
+            sync(); onChange()
         }
         item.findViewById<TextView>(R.id.btnMenos).setOnClickListener {
             val actual = cantidadesMenu[producto.id] ?: 0
             cantidadesMenu[producto.id] = (actual - 1).coerceAtLeast(0)
-            sync()
-            onChange()
+            sync(); onChange()
         }
         return item
     }
 
+    // ================================================================
+    // INTEGRACIÓN API AZURE (.NET) - GESTIÓN DESPACHADOR
+    // ================================================================
     private fun showGestionOrdenes() {
         contentContainer.removeAllViews()
         val view = layoutInflater.inflate(R.layout.content_gestion_ordenes, contentContainer, false)
@@ -529,10 +508,7 @@ class ShellActivity : AppCompatActivity() {
                     if (active) R.drawable.bg_filter_active else R.drawable.bg_filter_inactive
                 )
                 chip.setTextColor(
-                    ContextCompat.getColor(
-                        this,
-                        if (active) R.color.white else R.color.arcano_muted
-                    )
+                    ContextCompat.getColor(this, if (active) R.color.white else R.color.arcano_muted)
                 )
                 chip.setOnClickListener {
                     filtroGestion = op.estado
@@ -542,206 +518,94 @@ class ShellActivity : AppCompatActivity() {
             }
         }
 
-        fun pintarLista() {
+        fun pintarListaApi() {
             lista.removeAllViews()
-            val items = MockOrdenesRepository.gestionDespacho(filtroGestion)
-            vacio.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-            for (orden in items) {
-                lista.addView(buildGestionItem(orden, lista))
+            lifecycleScope.launch {
+                try {
+                    val response = ApiClient.apiService.obtenerOrdenesActivasSalon()
+                    if (response.isSuccessful && response.body() != null) {
+                        var items = response.body()!!
+
+                        // Aplicar el filtro visual seleccionado por el despachador
+                        if (filtroGestion != null) {
+                            val estadoFiltroStr = when (filtroGestion) {
+                                EstadoOrdenPhone.Pendiente -> "Pendiente"
+                                EstadoOrdenPhone.EnPreparacion -> "En Preparación"
+                                EstadoOrdenPhone.Listo -> "Lista para entregar"
+                                else -> ""
+                            }
+                            items = items.filter { it.estado.equals(estadoFiltroStr, ignoreCase = true) }
+                        }
+
+                        vacio.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+                        for (orden in items) {
+                            lista.addView(buildGestionItemApi(orden, lista))
+                        }
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(this@ShellActivity, "Error conectando con la API", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
         pintarFiltros()
-        pintarLista()
+        pintarListaApi()
         contentContainer.addView(view)
     }
 
-    private fun buildGestionItem(orden: OrdenPhone, parent: LinearLayout): View {
+    private fun buildGestionItemApi(dto: PedidoDashboardDto, parent: LinearLayout): View {
         val item = layoutInflater.inflate(R.layout.item_orden_gestion, parent, false)
-        item.findViewById<TextView>(R.id.tvMesaNum).text = orden.mesa.toString()
-        item.findViewById<TextView>(R.id.tvMesaTitulo).text =
-            getString(R.string.mesa_format, orden.mesa)
-        item.findViewById<TextView>(R.id.tvPersonas).text =
-            getString(R.string.personas_format, orden.personas)
-        item.findViewById<TextView>(R.id.tvHora).text = orden.hora
-        item.findViewById<TextView>(R.id.tvProductos).text =
-            orden.productos.joinToString("\n") {
-                getString(R.string.linea_producto_format, it.cantidad, it.nombre)
-            }
+        val idNumerico = dto.id.filter { it.isDigit() }.toIntOrNull() ?: 0
+
+        item.findViewById<TextView>(R.id.tvMesaNum).text = idNumerico.toString()
+        item.findViewById<TextView>(R.id.tvMesaTitulo).text = dto.cliente.nombre
+        item.findViewById<TextView>(R.id.tvPersonas).text = "" // Si la API no lo trae, se deja vacío
+        item.findViewById<TextView>(R.id.tvHora).text = dto.horaRecibido
+        item.findViewById<TextView>(R.id.tvProductos).text = dto.productos.joinToString("\n") {
+            "${it.cantidad}x ${it.nombre}"
+        }
 
         val tvEstado = item.findViewById<TextView>(R.id.tvEstado)
-        bindEstadoOrden(tvEstado, orden.estado)
+        val estadoEnum = when (dto.estado.lowercase()) {
+            "pendiente" -> EstadoOrdenPhone.Pendiente
+            "en preparación", "en preparacion" -> EstadoOrdenPhone.EnPreparacion
+            "lista para entregar", "listo" -> EstadoOrdenPhone.Listo
+            "entregado" -> EstadoOrdenPhone.Entregado
+            "pagado" -> EstadoOrdenPhone.Pagado
+            "cancelado" -> EstadoOrdenPhone.Cancelado
+            else -> EstadoOrdenPhone.Pendiente
+        }
+        bindEstadoOrden(tvEstado, estadoEnum)
 
         val btnAvanzar = item.findViewById<TextView>(R.id.btnAvanzar)
-        val puedeAvanzar = orden.estado == EstadoOrdenPhone.Pendiente ||
-            orden.estado == EstadoOrdenPhone.EnPreparacion
+        val puedeAvanzar = estadoEnum == EstadoOrdenPhone.Pendiente || estadoEnum == EstadoOrdenPhone.EnPreparacion
         btnAvanzar.visibility = if (puedeAvanzar) View.VISIBLE else View.GONE
+
         btnAvanzar.setOnClickListener {
-            if (MockOrdenesRepository.avanceEstado(orden.id)) {
-                Toast.makeText(this, R.string.estado_avanzado, Toast.LENGTH_SHORT).show()
-                showGestionOrdenes()
+            val siguienteEstado = if (estadoEnum == EstadoOrdenPhone.Pendiente) {
+                "En Preparación"
+            } else {
+                "Lista para entregar"
             }
+            actualizarEstadoApi(idNumerico, siguienteEstado)
         }
         return item
     }
 
-    private fun showCierreMesa() {
-        contentContainer.removeAllViews()
-        val view = layoutInflater.inflate(R.layout.content_cierre_mesa, contentContainer, false)
-        val chips = view.findViewById<LinearLayout>(R.id.listaMesasCobro)
-        val tvSin = view.findViewById<TextView>(R.id.tvSinCuentas)
-        val bloque = view.findViewById<LinearLayout>(R.id.bloqueResumen)
-        val tvMesaGrande = view.findViewById<TextView>(R.id.tvMesaGrande)
-        val listaLineas = view.findViewById<LinearLayout>(R.id.listaLineasCuenta)
-        val tvSubtotal = view.findViewById<TextView>(R.id.tvSubtotal)
-        val tvTotal = view.findViewById<TextView>(R.id.tvTotalCuenta)
-        val btnEfectivo = view.findViewById<TextView>(R.id.btnEfectivo)
-        val btnTarjeta = view.findViewById<TextView>(R.id.btnTarjeta)
-        val btnConfirmar = view.findViewById<TextView>(R.id.btnConfirmarPago)
-
-        val mesas = MockOrdenesRepository.mesasConCuentaPendiente()
-        if (mesas.isEmpty()) {
-            tvSin.visibility = View.VISIBLE
-            bloque.visibility = View.GONE
-            mesaCobro = null
-        } else {
-            tvSin.visibility = View.GONE
-            if (mesaCobro == null || mesaCobro !in mesas) {
-                mesaCobro = mesas.first()
-            }
-        }
-
-        fun pintarMetodo() {
-            val efectivo = metodoPago == MetodoPago.Efectivo
-            btnEfectivo.setBackgroundResource(
-                if (efectivo) R.drawable.bg_chip_mesa_selected else R.drawable.bg_chip_mesa
-            )
-            btnTarjeta.setBackgroundResource(
-                if (!efectivo) R.drawable.bg_chip_mesa_selected else R.drawable.bg_chip_mesa
-            )
-            btnEfectivo.setTextColor(
-                ContextCompat.getColor(this, if (efectivo) R.color.arcano_text else R.color.arcano_muted)
-            )
-            btnTarjeta.setTextColor(
-                ContextCompat.getColor(this, if (!efectivo) R.color.arcano_text else R.color.arcano_muted)
-            )
-        }
-
-        fun pintarResumen() {
-            val mesa = mesaCobro ?: return
-            bloque.visibility = View.VISIBLE
-            tvMesaGrande.text = mesa.toString()
-            listaLineas.removeAllViews()
-            val ordenes = MockOrdenesRepository.cuentaMesa(mesa)
-            val lineas = ordenes.flatMap { it.productos }
-            for (linea in lineas) {
-                val row = layoutInflater.inflate(R.layout.item_linea_cuenta, listaLineas, false)
-                row.findViewById<TextView>(R.id.tvLinea).text =
-                    getString(R.string.linea_producto_format, linea.cantidad, linea.nombre)
-                row.findViewById<TextView>(R.id.tvLineaPrecio).text =
-                    getString(R.string.precio_format, linea.subtotal())
-                listaLineas.addView(row)
-            }
-            val total = lineas.sumOf { it.subtotal() }
-            tvSubtotal.text = getString(R.string.precio_format, total)
-            tvTotal.text = getString(R.string.precio_format, total)
-        }
-
-        fun pintarChips() {
-            chips.removeAllViews()
-            for (mesa in mesas) {
-                val chip = layoutInflater.inflate(R.layout.item_mesa_chip, chips, false) as TextView
-                chip.text = getString(R.string.mesa_format, mesa)
-                val selected = mesa == mesaCobro
-                chip.setBackgroundResource(
-                    if (selected) R.drawable.bg_chip_mesa_selected else R.drawable.bg_chip_mesa
-                )
-                chip.setTextColor(
-                    ContextCompat.getColor(
-                        this,
-                        if (selected) R.color.arcano_red else R.color.arcano_text
-                    )
-                )
-                chip.setOnClickListener {
-                    mesaCobro = mesa
-                    pintarChips()
-                    pintarResumen()
+    private fun actualizarEstadoApi(pedidoId: Int, nuevoEstado: String) {
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.apiService.actualizarEstado(pedidoId, nuevoEstado)
+                if (response.isSuccessful) {
+                    Toast.makeText(this@ShellActivity, "Cambiado a: $nuevoEstado", Toast.LENGTH_SHORT).show()
+                    showGestionOrdenes() // Refrescar la vista actual de gestión
+                } else {
+                    Toast.makeText(this@ShellActivity, "Transición no válida", Toast.LENGTH_SHORT).show()
                 }
-                chips.addView(chip)
+            } catch (e: Exception) {
+                Toast.makeText(this@ShellActivity, "Error de conexión", Toast.LENGTH_SHORT).show()
             }
         }
-
-        btnEfectivo.setOnClickListener {
-            metodoPago = MetodoPago.Efectivo
-            pintarMetodo()
-        }
-        btnTarjeta.setOnClickListener {
-            metodoPago = MetodoPago.Tarjeta
-            pintarMetodo()
-        }
-        btnConfirmar.setOnClickListener {
-            val mesa = mesaCobro
-            if (mesa == null) {
-                Toast.makeText(this, R.string.elige_mesa_cobro, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            if (MockOrdenesRepository.confirmarPagoMesa(mesa, metodoPago)) {
-                Toast.makeText(this, R.string.pago_ok, Toast.LENGTH_SHORT).show()
-                mesaCobro = null
-                showCierreMesa()
-            }
-        }
-
-        pintarChips()
-        if (mesaCobro != null) {
-            pintarResumen()
-            pintarMetodo()
-        }
-        contentContainer.addView(view)
-    }
-
-    private fun showHistorial() {
-        contentContainer.removeAllViews()
-        val view = layoutInflater.inflate(R.layout.content_historial, contentContainer, false)
-        bindHeader(view, getString(R.string.titulo_historial))
-
-        val lista = view.findViewById<LinearLayout>(R.id.listaHistorial)
-        val vacio = view.findViewById<TextView>(R.id.tvVacio)
-        val etBuscar = view.findViewById<EditText>(R.id.etBuscar)
-
-        fun render(query: String) {
-            lista.removeAllViews()
-            val items = MockOrdenesRepository.buscarHistorial(query)
-            vacio.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-            for (orden in items) {
-                lista.addView(buildOrdenItem(orden, lista))
-            }
-        }
-
-        etBuscar.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                render(s?.toString().orEmpty())
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-
-        render("")
-        contentContainer.addView(view)
-    }
-
-    private fun buildOrdenItem(orden: OrdenPhone, parent: LinearLayout): View {
-        val item = layoutInflater.inflate(R.layout.item_orden, parent, false)
-        item.findViewById<TextView>(R.id.tvMesa).text = getString(R.string.mesa_format, orden.mesa)
-        item.findViewById<TextView>(R.id.tvOrden).text =
-            getString(R.string.orden_format, orden.numeroOrden)
-        item.findViewById<TextView>(R.id.tvFecha).text = orden.fecha
-        item.findViewById<TextView>(R.id.tvTotal).text =
-            getString(R.string.precio_format, orden.total)
-
-        val tvEstado = item.findViewById<TextView>(R.id.tvEstado)
-        bindEstadoOrden(tvEstado, orden.estado)
-        return item
     }
 
     private fun bindEstadoOrden(tv: TextView, estado: EstadoOrdenPhone) {
@@ -784,26 +648,200 @@ class ShellActivity : AppCompatActivity() {
         }
     }
 
-    private fun showStub(title: String, body: String) {
+    // ================================================================
+    // CIERRE MESA (OPERADOR)
+    // ================================================================
+    private fun showCierreMesa() {
         contentContainer.removeAllViews()
-        val view = layoutInflater.inflate(R.layout.content_stub, contentContainer, false)
-        view.findViewById<TextView>(R.id.tvStubTitle).text = title
-        view.findViewById<TextView>(R.id.tvStubBody).text = body
+        val view = layoutInflater.inflate(R.layout.content_cierre_mesa, contentContainer, false)
+        val chips = view.findViewById<LinearLayout>(R.id.listaMesasCobro)
+        val tvSin = view.findViewById<TextView>(R.id.tvSinCuentas)
+        val bloque = view.findViewById<LinearLayout>(R.id.bloqueResumen)
+        val tvMesaGrande = view.findViewById<TextView>(R.id.tvMesaGrande)
+        val listaLineas = view.findViewById<LinearLayout>(R.id.listaLineasCuenta)
+        val tvSubtotal = view.findViewById<TextView>(R.id.tvSubtotal)
+        val tvTotal = view.findViewById<TextView>(R.id.tvTotalCuenta)
+        val btnEfectivo = view.findViewById<TextView>(R.id.btnEfectivo)
+        val btnTarjeta = view.findViewById<TextView>(R.id.btnTarjeta)
+        val btnConfirmar = view.findViewById<TextView>(R.id.btnConfirmarPago)
+
+        val mesas = MockOrdenesRepository.mesasConCuentaPendiente()
+        if (mesas.isEmpty()) {
+            tvSin.visibility = View.VISIBLE
+            bloque.visibility = View.GONE
+            mesaCobro = null
+        } else {
+            tvSin.visibility = View.GONE
+            if (mesaCobro == null || mesaCobro !in mesas) {
+                mesaCobro = mesas.first()
+            }
+        }
+
+        fun pintarMetodo() {
+            val efectivo = metodoPago == MetodoPago.Efectivo
+            btnEfectivo.setBackgroundResource(if (efectivo) R.drawable.bg_chip_mesa_selected else R.drawable.bg_chip_mesa)
+            btnTarjeta.setBackgroundResource(if (!efectivo) R.drawable.bg_chip_mesa_selected else R.drawable.bg_chip_mesa)
+            btnEfectivo.setTextColor(ContextCompat.getColor(this, if (efectivo) R.color.arcano_text else R.color.arcano_muted))
+            btnTarjeta.setTextColor(ContextCompat.getColor(this, if (!efectivo) R.color.arcano_text else R.color.arcano_muted))
+        }
+
+        fun pintarResumen() {
+            val mesa = mesaCobro ?: return
+            bloque.visibility = View.VISIBLE
+            tvMesaGrande.text = mesa.toString()
+            listaLineas.removeAllViews()
+            val ordenes = MockOrdenesRepository.cuentaMesa(mesa)
+            val lineas = ordenes.flatMap { it.productos }
+            for (linea in lineas) {
+                val row = layoutInflater.inflate(R.layout.item_linea_cuenta, listaLineas, false)
+                row.findViewById<TextView>(R.id.tvLinea).text = getString(R.string.linea_producto_format, linea.cantidad, linea.nombre)
+                row.findViewById<TextView>(R.id.tvLineaPrecio).text = getString(R.string.precio_format, linea.subtotal())
+                listaLineas.addView(row)
+            }
+            val total = lineas.sumOf { it.subtotal() }
+            tvSubtotal.text = getString(R.string.precio_format, total)
+            tvTotal.text = getString(R.string.precio_format, total)
+        }
+
+        fun pintarChips() {
+            chips.removeAllViews()
+            for (mesa in mesas) {
+                val chip = layoutInflater.inflate(R.layout.item_mesa_chip, chips, false) as TextView
+                chip.text = getString(R.string.mesa_format, mesa)
+                val selected = mesa == mesaCobro
+                chip.setBackgroundResource(if (selected) R.drawable.bg_chip_mesa_selected else R.drawable.bg_chip_mesa)
+                chip.setTextColor(ContextCompat.getColor(this, if (selected) R.color.arcano_red else R.color.arcano_text))
+                chip.setOnClickListener {
+                    mesaCobro = mesa
+                    pintarChips()
+                    pintarResumen()
+                }
+                chips.addView(chip)
+            }
+        }
+
+        btnEfectivo.setOnClickListener { metodoPago = MetodoPago.Efectivo; pintarMetodo() }
+        btnTarjeta.setOnClickListener { metodoPago = MetodoPago.Tarjeta; pintarMetodo() }
+        btnConfirmar.setOnClickListener {
+            val mesa = mesaCobro
+            if (mesa == null) {
+                Toast.makeText(this, R.string.elige_mesa_cobro, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (MockOrdenesRepository.confirmarPagoMesa(mesa, metodoPago)) {
+                Toast.makeText(this, R.string.pago_ok, Toast.LENGTH_SHORT).show()
+                mesaCobro = null
+                showCierreMesa()
+            }
+        }
+
+        pintarChips()
+        if (mesaCobro != null) {
+            pintarResumen()
+            pintarMetodo()
+        }
         contentContainer.addView(view)
     }
 
+    // ================================================================
+    // PANTALLAS INTEGRADAS A LA API (.NET) - HISTORIAL
+    // ================================================================
+    private fun showHistorial() {
+        when (rol) {
+            Rol.Administrador, Rol.Despachador -> showHistorialApi()
+            else -> showHistorialMock()
+        }
+    }
+
+    private fun showHistorialMock() {
+        contentContainer.removeAllViews()
+        val view = layoutInflater.inflate(R.layout.content_historial, contentContainer, false)
+        bindHeader(view, getString(R.string.titulo_historial))
+
+        val lista = view.findViewById<LinearLayout>(R.id.listaHistorial)
+        val vacio = view.findViewById<TextView>(R.id.tvVacio)
+        val etBuscar = view.findViewById<EditText>(R.id.etBuscar)
+
+        fun render(query: String) {
+            lista.removeAllViews()
+            val items = MockOrdenesRepository.buscarHistorial(query)
+            vacio.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+            for (orden in items) {
+                val item = layoutInflater.inflate(R.layout.item_orden, lista, false)
+                item.findViewById<TextView>(R.id.tvMesa).text = getString(R.string.mesa_format, orden.mesa)
+                item.findViewById<TextView>(R.id.tvOrden).text = getString(R.string.orden_format, orden.numeroOrden)
+                item.findViewById<TextView>(R.id.tvFecha).text = orden.fecha
+                item.findViewById<TextView>(R.id.tvTotal).text = getString(R.string.precio_format, orden.total)
+                val tvEstado = item.findViewById<TextView>(R.id.tvEstado)
+                bindEstadoOrden(tvEstado, orden.estado)
+                lista.addView(item)
+            }
+        }
+
+        etBuscar.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { render(s?.toString().orEmpty()) }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        render("")
+        contentContainer.addView(view)
+    }
+
+    private fun showHistorialApi() {
+        contentContainer.removeAllViews()
+        val view = layoutInflater.inflate(R.layout.content_historial, contentContainer, false)
+        bindHeader(view, getString(R.string.titulo_historial))
+
+        val lista = view.findViewById<LinearLayout>(R.id.listaHistorial)
+        val vacio = view.findViewById<TextView>(R.id.tvVacio)
+
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.apiService.obtenerHistorialDia()
+                if (response.isSuccessful && response.body() != null) {
+                    val historial = response.body()!!
+                    vacio.visibility = if (historial.isEmpty()) View.VISIBLE else View.GONE
+                    lista.removeAllViews()
+                    for (ordenDto in historial) {
+                        lista.addView(buildHistorialItemApi(ordenDto, lista))
+                    }
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@ShellActivity, "Error de red al traer historial", Toast.LENGTH_SHORT).show()
+            }
+        }
+        contentContainer.addView(view)
+    }
+
+    private fun buildHistorialItemApi(dto: HistorialPedidoResponseDto, parent: LinearLayout): View {
+        val item = layoutInflater.inflate(R.layout.item_orden, parent, false)
+        item.findViewById<TextView>(R.id.tvMesa).text = "Mesero: ${dto.nombreMesero}"
+        item.findViewById<TextView>(R.id.tvOrden).text = "Orden #${dto.pedidoId}"
+        item.findViewById<TextView>(R.id.tvFecha).text = dto.fecha.split("T").firstOrNull() ?: dto.fecha
+
+        val productosStr = dto.productos.joinToString(", ")
+        item.findViewById<TextView>(R.id.tvTotal).text = if (productosStr.length > 25) productosStr.take(25) + "..." else productosStr
+
+        val tvEstado = item.findViewById<TextView>(R.id.tvEstado)
+        tvEstado.text = dto.estado
+        tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_desp_fg))
+        tvEstado.setBackgroundResource(R.drawable.bg_chip_desp)
+
+        return item
+    }
+
+    // ================================================================
+    // CUENTA Y OTROS
+    // ================================================================
     private fun showCuenta() {
         contentContainer.removeAllViews()
         val view = layoutInflater.inflate(R.layout.content_cuenta, contentContainer, false)
         view.findViewById<TextView>(R.id.tvCuentaNombre).text = nombre
-        view.findViewById<TextView>(R.id.tvCuentaCorreo).text =
-            getString(R.string.cuenta_correo_format, correo)
-        view.findViewById<TextView>(R.id.tvCuentaRol).text =
-            getString(R.string.cuenta_rol_format, rolLabel())
+        view.findViewById<TextView>(R.id.tvCuentaCorreo).text = getString(R.string.cuenta_correo_format, correo)
+        view.findViewById<TextView>(R.id.tvCuentaRol).text = getString(R.string.cuenta_rol_format, rolLabel())
 
-        val btnAdminUsuarios = view.findViewById<TextView>(R.id.btnAdminUsuarios)
-        btnAdminUsuarios.visibility = View.GONE
-
+        view.findViewById<TextView>(R.id.btnAdminUsuarios).visibility = View.GONE
         view.findViewById<TextView>(R.id.btnCerrarSesion).setOnClickListener {
             SessionRepository.logout()
             startActivity(Intent(this, LoginActivity::class.java))
