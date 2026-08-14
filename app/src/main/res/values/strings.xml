@@ -18,4 +18,7 @@
     <string name="error_cargar_pendientes">Error al cargar pendientes</string>
     <string name="error_recoger">No se pudo confirmar recolección</string>
     <string name="error_entregar">No se pudo confirmar entrega</string>
+    <string name="alerta_orden_lista">Mesa %1$d lista</string>
+    <string name="notif_canal_ordenes">Órdenes listas</string>
+    <string name="notif_orden_lista_titulo">Orden lista para recoger</string>
 </resources>

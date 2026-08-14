@@ -60,9 +60,14 @@ object WatchPendientesSync {
             if (huella == ultimaHuella) return
 
             ultimaHuella = huella
+            val ultimoListo = pendientes.lastOrNull {
+                it.estado.equals("Listo", ignoreCase = true)
+            }
             val request = PutDataMapRequest.create(WearBridgePaths.PENDIENTES)
             request.dataMap.putLong("ts", System.currentTimeMillis())
             request.dataMap.putInt("count", pendientes.size)
+            request.dataMap.putInt("ultimoListoId", ultimoListo?.idPedido ?: -1)
+            request.dataMap.putInt("ultimoListoMesa", ultimoListo?.numeroMesa ?: -1)
             Wearable.getDataClient(context)
                 .putDataItem(request.asPutDataRequest().setUrgent())
         } catch (_: Exception) {
