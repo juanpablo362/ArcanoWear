@@ -22,6 +22,7 @@ class WatchProxyService : WearableListenerService() {
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
+        SessionRepository.init(this)
         if (messageEvent.path != WearBridgePaths.REQ) return
         val raw = String(messageEvent.data, StandardCharsets.UTF_8)
         val respuesta = runBlocking { procesar(raw) }

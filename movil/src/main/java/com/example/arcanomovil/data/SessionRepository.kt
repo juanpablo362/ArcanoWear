@@ -2,6 +2,7 @@ package com.example.arcanomovil.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.arcanomovil.wear.WatchPendientesSync
 import com.example.arcanomovil.wear.WatchSessionSync
 import org.json.JSONObject
 
@@ -44,6 +45,11 @@ object SessionRepository {
     private fun sincronizarWatch() {
         val context = appContext ?: return
         WatchSessionSync.publicar(context, sesion)
+        if (sesion?.usuario?.rol == Rol.Operador) {
+            WatchPendientesSync.sincronizar(context)
+        } else {
+            WatchPendientesSync.detener()
+        }
     }
 
     private fun guardarPrefs(sesionAuth: SesionAuth) {
