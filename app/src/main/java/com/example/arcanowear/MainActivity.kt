@@ -6,10 +6,14 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import com.example.arcanowear.data.EstadoOrden
-import com.example.arcanowear.data.MockOrdenesRepository
+import androidx.lifecycle.lifecycleScope
+import com.example.arcanowear.data.ApiClient
+import com.example.arcanowear.data.OrdenSalonListaDto
+import com.example.arcanowear.data.SessionRepository
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
@@ -18,6 +22,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (SessionRepository.accessToken == null) {
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+            return
+        }
         setContentView(R.layout.activity_main)
 
         listaPendientes = findViewById(R.id.listaPendientes)
@@ -26,13 +35,32 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        renderPendientes()
+        if (SessionRepository.accessToken == null) {
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+            return
+        }
+        cargarPendientes()
     }
 
-    private fun renderPendientes() {
+    private fun cargarPendientes() {
         listaPendientes.removeAllViews()
-        val pendientes = MockOrdenesRepository.pendientes()
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.apiService.watchPendientes()
+                if (response.isSuccessful && response.body() != null) {
+                    renderPendientes(response.body()!!)
+                } else {
+                    Toast.makeText(this@MainActivity, R.string.error_cargar_pendientes, Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, R.string.error_cargar_pendientes, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
+    private fun renderPendientes(pendientes: List<OrdenSalonListaDto>) {
+        listaPendientes.removeAllViews()
         if (pendientes.isEmpty()) {
             tvSinPendientes.visibility = View.VISIBLE
             return
@@ -48,9 +76,10 @@ class MainActivity : AppCompatActivity() {
             val tvEstado = item.findViewById<TextView>(R.id.tvEstado)
             val tvChevron = item.findViewById<TextView>(R.id.tvChevron)
 
-            tvMesa.text = getString(R.string.mesa_format, orden.mesa)
+            val mesaNum = orden.numeroMesa ?: orden.idPedido
+            tvMesa.text = getString(R.string.mesa_format, mesaNum)
 
-            val esRecogida = orden.estado == EstadoOrden.Recogida
+            val esRecogida = orden.estado.equals("Recogida", ignoreCase = true)
             if (esRecogida) {
                 item.setBackgroundResource(R.drawable.bg_pill_accent)
                 iconBg.setBackgroundResource(R.drawable.bg_circle_icon_red)
@@ -71,7 +100,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     Intent(this, DetalleActivity::class.java)
                 }
-                destino.putExtra(OrdenExtras.ORDEN_ID, orden.id)
+                destino.putExtra(OrdenExtras.PEDIDO_ID, orden.idPedido)
                 startActivity(destino)
             }
 

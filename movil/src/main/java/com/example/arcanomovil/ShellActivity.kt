@@ -27,8 +27,15 @@ import com.example.arcanomovil.data.MetodoPago
 import com.example.arcanomovil.data.MockMesasRepository
 import com.example.arcanomovil.data.MockOrdenesRepository
 import com.example.arcanomovil.data.MockProductosRepository
+import com.example.arcanomovil.data.CerrarMesaDto
+import com.example.arcanomovil.data.CuentaMesaDto
+import com.example.arcanomovil.data.MesaCobroPendienteDto
+import com.example.arcanomovil.data.MesaDto
+import com.example.arcanomovil.data.OrdenSalonCrearDto
+import com.example.arcanomovil.data.OrdenSalonLineaCrearDto
 import com.example.arcanomovil.data.OrdenSalonEstadoDto
 import com.example.arcanomovil.data.OrdenSalonGestionDto
+import com.example.arcanomovil.data.ProductoDto
 import com.example.arcanomovil.data.ProductoMenu
 import com.example.arcanomovil.data.Rol
 import com.example.arcanomovil.data.SessionRepository
@@ -48,10 +55,13 @@ class ShellActivity : AppCompatActivity() {
     private var editingUserId: String? = null
     private var usuariosAdminCache: List<UsuarioAdminApi> = emptyList()
     private var filtroGestion: EstadoOrdenPhone? = null
-    private var mesaSeleccionadaOrden: Int? = null
-    private val cantidadesMenu = mutableMapOf<String, Int>()
-    private var mesaCobro: Int? = null
+    private var mesaSeleccionadaId: Int? = null
+    private val cantidadesMenu = mutableMapOf<Int, Int>()
+    private var mesaCobroId: Int? = null
     private var metodoPago: MetodoPago = MetodoPago.Tarjeta
+    private var mesasApiCache: List<MesaDto> = emptyList()
+    private var productosApiCache: List<ProductoDto> = emptyList()
+    private var mesasCobroCache: List<MesaCobroPendienteDto> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -386,23 +396,34 @@ class ShellActivity : AppCompatActivity() {
         val tvTotal = view.findViewById<TextView>(R.id.tvTotalOrden)
         val btnRegistrar = view.findViewById<TextView>(R.id.btnRegistrarOrden)
 
-        val disponibles = MockMesasRepository.disponibles()
-        if (disponibles.isEmpty()) {
-            tvSinMesas.visibility = View.VISIBLE
-            mesaSeleccionadaOrden = null
-        } else {
-            tvSinMesas.visibility = View.GONE
-            if (mesaSeleccionadaOrden == null || disponibles.none { it.numero == mesaSeleccionadaOrden }) {
-                mesaSeleccionadaOrden = disponibles.first().numero
+        fun mesasOrdenables() = mesasApiCache.filter {
+            val e = it.estado.trim().lowercase()
+            e == "disponible" || e == "ocupada" || e == "reservada"
+        }
+
+        fun actualizarTotal() {
+            val total = productosApiCache.sumOf { p ->
+                (cantidadesMenu[p.id] ?: 0) * p.precio
             }
+            tvTotal.text = getString(R.string.total_valor, getString(R.string.precio_format, total))
         }
 
         fun pintarChips() {
+            val disponibles = mesasOrdenables()
             chips.removeAllViews()
+            if (disponibles.isEmpty()) {
+                tvSinMesas.visibility = View.VISIBLE
+                mesaSeleccionadaId = null
+                return
+            }
+            tvSinMesas.visibility = View.GONE
+            if (mesaSeleccionadaId == null || disponibles.none { it.idMesa == mesaSeleccionadaId }) {
+                mesaSeleccionadaId = disponibles.first().idMesa
+            }
             for (mesa in disponibles) {
                 val chip = layoutInflater.inflate(R.layout.item_mesa_chip, chips, false) as TextView
                 chip.text = getString(R.string.mesa_format, mesa.numero)
-                val selected = mesa.numero == mesaSeleccionadaOrden
+                val selected = mesa.idMesa == mesaSeleccionadaId
                 chip.setBackgroundResource(
                     if (selected) R.drawable.bg_chip_mesa_selected else R.drawable.bg_chip_mesa
                 )
@@ -413,52 +434,80 @@ class ShellActivity : AppCompatActivity() {
                     )
                 )
                 chip.setOnClickListener {
-                    mesaSeleccionadaOrden = mesa.numero
+                    mesaSeleccionadaId = mesa.idMesa
                     pintarChips()
                 }
                 chips.addView(chip)
             }
         }
-        pintarChips()
 
-        fun actualizarTotal() {
-            val total = MockProductosRepository.menu().sumOf { p ->
-                (cantidadesMenu[p.id] ?: 0) * p.precio
-            }
-            tvTotal.text = getString(R.string.total_valor, getString(R.string.precio_format, total))
-        }
-
-        fun renderProductos() {
+        fun renderProductosApi() {
             listaProductos.removeAllViews()
-            for (producto in MockProductosRepository.menu()) {
-                listaProductos.addView(buildProductoMenuItem(producto, listaProductos) { actualizarTotal() })
+            for (producto in productosApiCache) {
+                listaProductos.addView(buildProductoMenuItemApi(producto, listaProductos) { actualizarTotal() })
             }
             actualizarTotal()
         }
-        renderProductos()
 
         btnRegistrar.setOnClickListener {
-            val mesa = mesaSeleccionadaOrden
-            val lineas = MockProductosRepository.menu().mapNotNull { p ->
+            val mesaId = mesaSeleccionadaId
+            val lineas = productosApiCache.mapNotNull { p ->
                 val qty = cantidadesMenu[p.id] ?: 0
-                if (qty > 0) LineaOrden(qty, p.nombre, p.precio) else null
+                if (qty > 0) OrdenSalonLineaCrearDto(p.id, qty) else null
             }
-            if (mesa == null || lineas.isEmpty()) {
+            if (mesaId == null || lineas.isEmpty()) {
                 Toast.makeText(this, R.string.elige_mesa_productos, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            MockOrdenesRepository.registrar(mesa, 2, lineas)
-            cantidadesMenu.clear()
-            mesaSeleccionadaOrden = null
-            Toast.makeText(this, R.string.orden_registrada, Toast.LENGTH_SHORT).show()
-            showNuevaOrden()
+            btnRegistrar.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val response = ApiClient.apiService.crearOrdenSalon(
+                        OrdenSalonCrearDto(mesaId, lineas)
+                    )
+                    if (response.isSuccessful) {
+                        cantidadesMenu.clear()
+                        mesaSeleccionadaId = null
+                        Toast.makeText(this@ShellActivity, R.string.orden_registrada, Toast.LENGTH_SHORT).show()
+                        showNuevaOrden()
+                    } else {
+                        Toast.makeText(this@ShellActivity, "No se pudo registrar la orden", Toast.LENGTH_SHORT).show()
+                        btnRegistrar.isEnabled = true
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(this@ShellActivity, "Error de conexión", Toast.LENGTH_SHORT).show()
+                    btnRegistrar.isEnabled = true
+                }
+            }
         }
 
         contentContainer.addView(view)
+
+        lifecycleScope.launch {
+            try {
+                val mesasResp = ApiClient.apiService.listarMesas()
+                val productosResp = ApiClient.apiService.listarProductos()
+                if (mesasResp.isSuccessful && mesasResp.body() != null) {
+                    mesasApiCache = mesasResp.body()!!
+                    pintarChips()
+                } else {
+                    tvSinMesas.visibility = View.VISIBLE
+                    Toast.makeText(this@ShellActivity, "Error al cargar mesas", Toast.LENGTH_SHORT).show()
+                }
+                if (productosResp.isSuccessful && productosResp.body() != null) {
+                    productosApiCache = productosResp.body()!!
+                    renderProductosApi()
+                } else {
+                    Toast.makeText(this@ShellActivity, "Error al cargar productos", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@ShellActivity, "Error conectando con la API", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
-    private fun buildProductoMenuItem(
-        producto: ProductoMenu,
+    private fun buildProductoMenuItemApi(
+        producto: ProductoDto,
         parent: LinearLayout,
         onChange: () -> Unit
     ): View {
@@ -475,6 +524,30 @@ class ShellActivity : AppCompatActivity() {
         item.findViewById<TextView>(R.id.btnMenos).setOnClickListener {
             val actual = cantidadesMenu[producto.id] ?: 0
             cantidadesMenu[producto.id] = (actual - 1).coerceAtLeast(0)
+            sync(); onChange()
+        }
+        return item
+    }
+
+    private fun buildProductoMenuItem(
+        producto: ProductoMenu,
+        parent: LinearLayout,
+        onChange: () -> Unit
+    ): View {
+        val item = layoutInflater.inflate(R.layout.item_producto_menu, parent, false)
+        item.findViewById<TextView>(R.id.tvNombreProducto).text = producto.nombre
+        item.findViewById<TextView>(R.id.tvPrecioProducto).text = getString(R.string.precio_format, producto.precio)
+        val idKey = producto.id.toIntOrNull() ?: producto.id.hashCode()
+        val tvCantidad = item.findViewById<TextView>(R.id.tvCantidad)
+        fun sync() { tvCantidad.text = (cantidadesMenu[idKey] ?: 0).toString() }
+        sync()
+        item.findViewById<TextView>(R.id.btnMas).setOnClickListener {
+            cantidadesMenu[idKey] = (cantidadesMenu[idKey] ?: 0) + 1
+            sync(); onChange()
+        }
+        item.findViewById<TextView>(R.id.btnMenos).setOnClickListener {
+            val actual = cantidadesMenu[idKey] ?: 0
+            cantidadesMenu[idKey] = (actual - 1).coerceAtLeast(0)
             sync(); onChange()
         }
         return item
@@ -681,18 +754,6 @@ class ShellActivity : AppCompatActivity() {
         val btnTarjeta = view.findViewById<TextView>(R.id.btnTarjeta)
         val btnConfirmar = view.findViewById<TextView>(R.id.btnConfirmarPago)
 
-        val mesas = MockOrdenesRepository.mesasConCuentaPendiente()
-        if (mesas.isEmpty()) {
-            tvSin.visibility = View.VISIBLE
-            bloque.visibility = View.GONE
-            mesaCobro = null
-        } else {
-            tvSin.visibility = View.GONE
-            if (mesaCobro == null || mesaCobro !in mesas) {
-                mesaCobro = mesas.first()
-            }
-        }
-
         fun pintarMetodo() {
             val efectivo = metodoPago == MetodoPago.Efectivo
             btnEfectivo.setBackgroundResource(if (efectivo) R.drawable.bg_chip_mesa_selected else R.drawable.bg_chip_mesa)
@@ -701,36 +762,61 @@ class ShellActivity : AppCompatActivity() {
             btnTarjeta.setTextColor(ContextCompat.getColor(this, if (!efectivo) R.color.arcano_text else R.color.arcano_muted))
         }
 
-        fun pintarResumen() {
-            val mesa = mesaCobro ?: return
+        fun pintarResumenApi(cuenta: CuentaMesaDto) {
             bloque.visibility = View.VISIBLE
-            tvMesaGrande.text = mesa.toString()
+            tvMesaGrande.text = cuenta.numeroMesa.toString()
             listaLineas.removeAllViews()
-            val ordenes = MockOrdenesRepository.cuentaMesa(mesa)
-            val lineas = ordenes.flatMap { it.productos }
-            for (linea in lineas) {
+            for (linea in cuenta.lineas) {
                 val row = layoutInflater.inflate(R.layout.item_linea_cuenta, listaLineas, false)
-                row.findViewById<TextView>(R.id.tvLinea).text = getString(R.string.linea_producto_format, linea.cantidad, linea.nombre)
-                row.findViewById<TextView>(R.id.tvLineaPrecio).text = getString(R.string.precio_format, linea.subtotal())
+                row.findViewById<TextView>(R.id.tvLinea).text =
+                    getString(R.string.linea_producto_format, linea.cantidad, linea.productoNombre)
+                row.findViewById<TextView>(R.id.tvLineaPrecio).text =
+                    getString(R.string.precio_format, linea.subtotal)
                 listaLineas.addView(row)
             }
-            val total = lineas.sumOf { it.subtotal() }
-            tvSubtotal.text = getString(R.string.precio_format, total)
-            tvTotal.text = getString(R.string.precio_format, total)
+            tvSubtotal.text = getString(R.string.precio_format, cuenta.total)
+            tvTotal.text = getString(R.string.precio_format, cuenta.total)
+        }
+
+        fun cargarCuenta(mesaId: Int) {
+            lifecycleScope.launch {
+                try {
+                    val response = ApiClient.apiService.obtenerCuentaMesa(mesaId)
+                    if (response.isSuccessful && response.body() != null) {
+                        pintarResumenApi(response.body()!!)
+                    } else {
+                        bloque.visibility = View.GONE
+                        Toast.makeText(this@ShellActivity, "Sin cuenta para esta mesa", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(this@ShellActivity, "Error al cargar cuenta", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
 
         fun pintarChips() {
             chips.removeAllViews()
+            val mesas = mesasCobroCache
+            if (mesas.isEmpty()) {
+                tvSin.visibility = View.VISIBLE
+                bloque.visibility = View.GONE
+                mesaCobroId = null
+                return
+            }
+            tvSin.visibility = View.GONE
+            if (mesaCobroId == null || mesas.none { it.mesaId == mesaCobroId }) {
+                mesaCobroId = mesas.first().mesaId
+            }
             for (mesa in mesas) {
                 val chip = layoutInflater.inflate(R.layout.item_mesa_chip, chips, false) as TextView
-                chip.text = getString(R.string.mesa_format, mesa)
-                val selected = mesa == mesaCobro
+                chip.text = getString(R.string.mesa_format, mesa.numeroMesa)
+                val selected = mesa.mesaId == mesaCobroId
                 chip.setBackgroundResource(if (selected) R.drawable.bg_chip_mesa_selected else R.drawable.bg_chip_mesa)
                 chip.setTextColor(ContextCompat.getColor(this, if (selected) R.color.arcano_red else R.color.arcano_text))
                 chip.setOnClickListener {
-                    mesaCobro = mesa
+                    mesaCobroId = mesa.mesaId
                     pintarChips()
-                    pintarResumen()
+                    mesaCobroId?.let { cargarCuenta(it) }
                 }
                 chips.addView(chip)
             }
@@ -739,24 +825,49 @@ class ShellActivity : AppCompatActivity() {
         btnEfectivo.setOnClickListener { metodoPago = MetodoPago.Efectivo; pintarMetodo() }
         btnTarjeta.setOnClickListener { metodoPago = MetodoPago.Tarjeta; pintarMetodo() }
         btnConfirmar.setOnClickListener {
-            val mesa = mesaCobro
-            if (mesa == null) {
+            val mesaId = mesaCobroId
+            if (mesaId == null) {
                 Toast.makeText(this, R.string.elige_mesa_cobro, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            if (MockOrdenesRepository.confirmarPagoMesa(mesa, metodoPago)) {
-                Toast.makeText(this, R.string.pago_ok, Toast.LENGTH_SHORT).show()
-                mesaCobro = null
-                showCierreMesa()
+            val metodo = if (metodoPago == MetodoPago.Efectivo) "Efectivo" else "Tarjeta"
+            btnConfirmar.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val response = ApiClient.apiService.cerrarMesa(mesaId, CerrarMesaDto(metodo))
+                    if (response.isSuccessful) {
+                        Toast.makeText(this@ShellActivity, R.string.pago_ok, Toast.LENGTH_SHORT).show()
+                        mesaCobroId = null
+                        showCierreMesa()
+                    } else {
+                        Toast.makeText(this@ShellActivity, "No se pudo cerrar la mesa", Toast.LENGTH_SHORT).show()
+                        btnConfirmar.isEnabled = true
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(this@ShellActivity, "Error de conexión", Toast.LENGTH_SHORT).show()
+                    btnConfirmar.isEnabled = true
+                }
             }
         }
 
-        pintarChips()
-        if (mesaCobro != null) {
-            pintarResumen()
-            pintarMetodo()
-        }
+        pintarMetodo()
         contentContainer.addView(view)
+
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.apiService.mesasCobroPendiente()
+                if (response.isSuccessful && response.body() != null) {
+                    mesasCobroCache = response.body()!!
+                    pintarChips()
+                    mesaCobroId?.let { cargarCuenta(it) }
+                } else {
+                    tvSin.visibility = View.VISIBLE
+                    bloque.visibility = View.GONE
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@ShellActivity, "Error al cargar mesas con cuenta", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     // ================================================================
@@ -765,8 +876,38 @@ class ShellActivity : AppCompatActivity() {
     private fun showHistorial() {
         when (rol) {
             Rol.Administrador, Rol.Despachador -> showHistorialApi()
+            Rol.Operador -> showHistorialOperadorApi()
             else -> showHistorialMock()
         }
+    }
+
+    private fun showHistorialOperadorApi() {
+        contentContainer.removeAllViews()
+        val view = layoutInflater.inflate(R.layout.content_historial, contentContainer, false)
+        bindHeader(view, getString(R.string.titulo_historial))
+
+        val lista = view.findViewById<LinearLayout>(R.id.listaHistorial)
+        val vacio = view.findViewById<TextView>(R.id.tvVacio)
+        view.findViewById<EditText>(R.id.etBuscar).visibility = View.GONE
+
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.apiService.historialOperadorDia()
+                if (response.isSuccessful && response.body() != null) {
+                    val historial = response.body()!!
+                    vacio.visibility = if (historial.isEmpty()) View.VISIBLE else View.GONE
+                    lista.removeAllViews()
+                    for (ordenDto in historial) {
+                        lista.addView(buildHistorialItemApi(ordenDto, lista))
+                    }
+                } else {
+                    Toast.makeText(this@ShellActivity, "Fallo al cargar historial", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@ShellActivity, "Error de red al traer historial", Toast.LENGTH_SHORT).show()
+            }
+        }
+        contentContainer.addView(view)
     }
 
     private fun showHistorialMock() {

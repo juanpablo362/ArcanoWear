@@ -5,20 +5,27 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import com.example.arcanowear.data.MockOrdenesRepository
+import androidx.lifecycle.lifecycleScope
+import com.example.arcanowear.data.ApiClient
+import com.example.arcanowear.data.SessionRepository
+import kotlinx.coroutines.launch
 
 class DetalleActivity : AppCompatActivity() {
 
-    private var ordenId: String = ""
+    private var pedidoId: Int = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (SessionRepository.accessToken == null) {
+            finish()
+            return
+        }
         setContentView(R.layout.activity_detalle)
 
-        ordenId = intent.getStringExtra(OrdenExtras.ORDEN_ID).orEmpty()
-        val orden = MockOrdenesRepository.getById(ordenId)
-        if (orden == null) {
+        pedidoId = intent.getIntExtra(OrdenExtras.PEDIDO_ID, 0)
+        if (pedidoId <= 0) {
             finish()
             return
         }
@@ -28,24 +35,49 @@ class DetalleActivity : AppCompatActivity() {
         val listaProductos = findViewById<LinearLayout>(R.id.listaProductos)
         val btnConfirmar = findViewById<TextView>(R.id.btnConfirmarRecoleccion)
 
-        tvMesa.text = getString(R.string.mesa_format, orden.mesa)
         tvEstado.text = getString(R.string.estado_listo)
 
-        val inflater = LayoutInflater.from(this)
-        for (producto in orden.productos) {
-            val fila = inflater.inflate(R.layout.item_producto, listaProductos, false)
-            val tvProducto = fila.findViewById<TextView>(R.id.tvProducto)
-            tvProducto.text = getString(R.string.producto_format, producto.cantidad, producto.nombre)
-            listaProductos.addView(fila)
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.apiService.obtenerOrden(pedidoId)
+                if (response.isSuccessful && response.body() != null) {
+                    val orden = response.body()!!
+                    tvMesa.text = getString(R.string.mesa_format, orden.numeroMesa ?: 0)
+                    val inflater = LayoutInflater.from(this@DetalleActivity)
+                    for (linea in orden.lineas) {
+                        val fila = inflater.inflate(R.layout.item_producto, listaProductos, false)
+                        fila.findViewById<TextView>(R.id.tvProducto).text =
+                            getString(R.string.producto_format, linea.cantidad, linea.productoNombre)
+                        listaProductos.addView(fila)
+                    }
+                } else {
+                    Toast.makeText(this@DetalleActivity, "Orden no encontrada", Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@DetalleActivity, "Error de conexión", Toast.LENGTH_SHORT).show()
+                finish()
+            }
         }
 
         btnConfirmar.setOnClickListener {
-            val ok = MockOrdenesRepository.confirmarRecoleccion(ordenId)
-            if (ok) {
-                val intent = Intent(this, EntregaActivity::class.java)
-                intent.putExtra(OrdenExtras.ORDEN_ID, ordenId)
-                startActivity(intent)
-                finish()
+            btnConfirmar.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val response = ApiClient.apiService.watchRecoger(pedidoId)
+                    if (response.isSuccessful) {
+                        val intent = Intent(this@DetalleActivity, EntregaActivity::class.java)
+                        intent.putExtra(OrdenExtras.PEDIDO_ID, pedidoId)
+                        startActivity(intent)
+                        finish()
+                    } else {
+                        Toast.makeText(this@DetalleActivity, R.string.error_recoger, Toast.LENGTH_SHORT).show()
+                        btnConfirmar.isEnabled = true
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(this@DetalleActivity, R.string.error_recoger, Toast.LENGTH_SHORT).show()
+                    btnConfirmar.isEnabled = true
+                }
             }
         }
     }

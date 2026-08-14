@@ -103,3 +103,91 @@ data class OrdenSalonGestionDto(
 data class OrdenSalonEstadoDto(
     val estado: String
 )
+
+data class MesaDto(
+    val idMesa: Int,
+    val numero: Int,
+    val estado: String
+)
+
+data class ProductoDto(
+    val id: Int,
+    val nombre: String,
+    val descripcion: String?,
+    val ingredientes: String?,
+    val imagenURL: String?,
+    val precio: Double,
+    val categoriaNombre: String?
+)
+
+data class OrdenSalonLineaCrearDto(
+    val productoId: Int,
+    val cantidad: Int,
+    val tamanoPizzaId: Int? = null
+)
+
+data class OrdenSalonCrearDto(
+    val mesaId: Int,
+    val lineas: List<OrdenSalonLineaCrearDto>
+)
+
+data class OrdenSalonLineaDto(
+    val idPedidoItem: Int,
+    val productoNombre: String,
+    val cantidad: Int,
+    val precioUnitario: Double,
+    val tamanoNombre: String?
+)
+
+data class OrdenSalonDetalleDto(
+    val idPedido: Int,
+    val estado: String,
+    val subtotal: Double,
+    val impuestos: Double,
+    val total: Double,
+    val creado: String,
+    val mesaId: Int?,
+    val numeroMesa: Int?,
+    val operadorId: Int?,
+    val operadorNombre: String?,
+    val metodoPago: String?,
+    val lineas: List<OrdenSalonLineaDto>
+)
+
+data class OrdenSalonListaDto(
+    val idPedido: Int,
+    val estado: String,
+    val total: Double,
+    val creado: String,
+    val mesaId: Int?,
+    val numeroMesa: Int?,
+    val operadorId: Int?,
+    val operadorNombre: String?
+)
+
+data class MesaCobroPendienteDto(
+    val mesaId: Int,
+    val numeroMesa: Int,
+    val total: Double
+)
+
+data class CuentaMesaLineaDto(
+    val idPedido: Int,
+    val productoNombre: String,
+    val cantidad: Int,
+    val precioUnitario: Double,
+    val subtotal: Double
+)
+
+data class CuentaMesaDto(
+    val mesaId: Int,
+    val numeroMesa: Int,
+    val estadoMesa: String,
+    val pedidoIds: List<Int>,
+    val lineas: List<CuentaMesaLineaDto>,
+    val total: Double
+)
+
+data class CerrarMesaDto(
+    val metodoPago: String
+)

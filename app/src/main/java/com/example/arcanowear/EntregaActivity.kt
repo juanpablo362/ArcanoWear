@@ -3,20 +3,27 @@ package com.example.arcanowear
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import com.example.arcanowear.data.MockOrdenesRepository
+import androidx.lifecycle.lifecycleScope
+import com.example.arcanowear.data.ApiClient
+import com.example.arcanowear.data.SessionRepository
+import kotlinx.coroutines.launch
 
 class EntregaActivity : AppCompatActivity() {
 
-    private var ordenId: String = ""
+    private var pedidoId: Int = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (SessionRepository.accessToken == null) {
+            finish()
+            return
+        }
         setContentView(R.layout.activity_entrega)
 
-        ordenId = intent.getStringExtra(OrdenExtras.ORDEN_ID).orEmpty()
-        val orden = MockOrdenesRepository.getById(ordenId)
-        if (orden == null) {
+        pedidoId = intent.getIntExtra(OrdenExtras.PEDIDO_ID, 0)
+        if (pedidoId <= 0) {
             finish()
             return
         }
@@ -25,11 +32,32 @@ class EntregaActivity : AppCompatActivity() {
         val btnConfirmar = findViewById<LinearLayout>(R.id.btnConfirmarEntrega)
         val btnCancelar = findViewById<TextView>(R.id.btnCancelar)
 
-        tvMesa.text = getString(R.string.mesa_format, orden.mesa)
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.apiService.obtenerOrden(pedidoId)
+                if (response.isSuccessful && response.body() != null) {
+                    tvMesa.text = getString(R.string.mesa_format, response.body()!!.numeroMesa ?: 0)
+                }
+            } catch (_: Exception) {
+                // mesa opcional en pantalla de entrega
+            }
+        }
 
         btnConfirmar.setOnClickListener {
-            if (MockOrdenesRepository.confirmarEntrega(ordenId)) {
-                finish()
+            btnConfirmar.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val response = ApiClient.apiService.watchEntregar(pedidoId)
+                    if (response.isSuccessful) {
+                        finish()
+                    } else {
+                        Toast.makeText(this@EntregaActivity, R.string.error_entregar, Toast.LENGTH_SHORT).show()
+                        btnConfirmar.isEnabled = true
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(this@EntregaActivity, R.string.error_entregar, Toast.LENGTH_SHORT).show()
+                    btnConfirmar.isEnabled = true
+                }
             }
         }
 

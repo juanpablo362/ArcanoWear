@@ -32,11 +32,11 @@ android {
 }
 
 dependencies {
-    // Dependencias de Retrofit y Gson para consumir la API
     implementation("com.squareup.retrofit2:retrofit:2.9.0")
     implementation("com.squareup.retrofit2:converter-gson:2.9.0")
     // Corrutinas para llamadas asíncronas
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
     implementation("com.google.android.support:wearable:2.9.0")
     implementation("com.google.android.wearable:wearable:2.9.0")
