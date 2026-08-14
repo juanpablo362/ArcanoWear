@@ -5,4 +5,6 @@ object ApiConfig {
     const val LOGIN_URL = "$BASE_URL/api/Auth/login"
 
     const val ADMIN_USUARIOS_URL = "$BASE_URL/api/admin/usuarios"
+
+    const val MESAS_URL = "$BASE_URL/api/Mesas"
 }

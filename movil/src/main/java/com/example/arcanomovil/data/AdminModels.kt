@@ -21,3 +21,21 @@ sealed class CrearUsuarioResult {
         val mensaje: String
     ) : CrearUsuarioResult()
 }
+
+sealed class ActualizarUsuarioResult {
+
+    object Ok : ActualizarUsuarioResult()
+
+    data class Error(
+        val mensaje: String
+    ) : ActualizarUsuarioResult()
+}
+
+sealed class ToggleUsuarioResult {
+
+    object Ok : ToggleUsuarioResult()
+
+    data class Error(
+        val mensaje: String
+    ) : ToggleUsuarioResult()
+}

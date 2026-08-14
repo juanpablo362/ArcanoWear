@@ -33,7 +33,8 @@ import com.example.arcanomovil.data.AdminApiClient
 import com.example.arcanomovil.data.UsuariosResult
 import android.util.Patterns
 import com.example.arcanomovil.data.CrearUsuarioResult
-
+import com.example.arcanomovil.data.ActualizarUsuarioResult
+import com.example.arcanomovil.data.ToggleUsuarioResult
 class ShellActivity : AppCompatActivity() {
 
     private lateinit var contentContainer: FrameLayout
@@ -247,14 +248,18 @@ class ShellActivity : AppCompatActivity() {
             dot.setBackgroundResource(R.drawable.bg_dot_red)
         }
 
-        item.findViewById<TextView>(R.id.btnEditar).setOnClickListener {
-            showUsuarioForm(usuario.id)
+        item.findViewById<TextView>(
+            R.id.btnEditar
+        ).setOnClickListener {
+            showUsuarioForm(usuario)
         }
         return item
     }
 
-    private fun showUsuarioForm(userId: String?) {
-        editingUserId = userId
+    private fun showUsuarioForm(
+        existente: Usuario?
+    ) {
+        editingUserId = existente?.id
         contentContainer.removeAllViews()
         val view = layoutInflater.inflate(R.layout.content_usuario_form, contentContainer, false)
 
@@ -274,32 +279,126 @@ class ShellActivity : AppCompatActivity() {
         )
         spRol.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, roles)
 
-        val existente = userId?.let { MockUsuariosRepository.getById(it) }
+
         if (existente != null) {
-            tvTitulo.text = getString(R.string.titulo_editar_usuario)
-            etNombre.setText(existente.nombre)
-            etCorreo.setText(existente.correo)
-            etPassword.setText(existente.password)
+
+            tvTitulo.text =
+                getString(
+                    R.string.titulo_editar_usuario
+                )
+
+            etNombre.setText(
+                existente.nombre
+            )
+
+            etCorreo.setText(
+                existente.correo
+            )
+
+            /*
+             * Nunca recibimos la contraseña
+             * desde la API.
+             *
+             * Vacío significa:
+             * conservar contraseña actual.
+             */
+            etPassword.setText("")
+
+            etPassword.hint =
+                "Nueva contraseña (opcional)"
+
             spRol.setSelection(
                 when (existente.rol) {
+
                     Rol.Administrador -> 0
+
                     Rol.Despachador -> 1
+
                     Rol.Operador -> 2
                 }
             )
-            btnToggle.visibility = View.VISIBLE
-            btnToggle.text = if (existente.activo) {
-                getString(R.string.desactivar)
-            } else {
-                getString(R.string.activar)
-            }
+
+            btnToggle.visibility =
+                View.VISIBLE
+
+            btnToggle.text =
+                if (existente.activo) {
+                    getString(
+                        R.string.desactivar
+                    )
+                } else {
+                    getString(
+                        R.string.activar
+                    )
+                }
             btnToggle.setOnClickListener {
-                MockUsuariosRepository.toggleActivo(existente.id)
-                Toast.makeText(this, R.string.usuario_estado_ok, Toast.LENGTH_SHORT).show()
-                showUsuarios()
+
+                val token =
+                    SessionRepository.accessToken
+
+                if (token.isNullOrBlank()) {
+
+                    Toast.makeText(
+                        this,
+                        "No se encontró la sesión.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+
+                    return@setOnClickListener
+                }
+
+                btnToggle.isEnabled = false
+
+                AdminApiClient.toggleUsuarioAsync(
+                    token = token,
+                    id = existente.id
+                ) { result ->
+
+                    runOnUiThread {
+
+                        when (result) {
+
+                            is ToggleUsuarioResult.Ok -> {
+
+                                Toast.makeText(
+                                    this,
+                                    "Estado del usuario actualizado",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+
+                                /*
+                                 * Volvemos a obtener los usuarios
+                                 * desde la API.
+                                 */
+                                showUsuarios()
+                            }
+
+                            is ToggleUsuarioResult.Error -> {
+
+                                btnToggle.isEnabled = true
+
+                                Toast.makeText(
+                                    this,
+                                    result.mensaje,
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                }
             }
+
         } else {
-            tvTitulo.text = getString(R.string.titulo_nuevo_usuario)
+
+            tvTitulo.text =
+                getString(
+                    R.string.titulo_nuevo_usuario
+                )
+
+            etPassword.hint =
+                getString(
+                    R.string.hint_password
+                )
         }
 
         btnGuardar.setOnClickListener {
@@ -312,10 +411,6 @@ class ShellActivity : AppCompatActivity() {
 
             val passVal =
                 etPassword.text.toString()
-
-            // ========================
-            // VALIDACIONES
-            // ========================
 
             if (nombreVal.isEmpty()) {
 
@@ -350,10 +445,20 @@ class ShellActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            /*
-             * Por ahora estamos conectando
-             * solamente NUEVO USUARIO.
-             */
+            val rolSel =
+                when (spRol.selectedItemPosition) {
+
+                    0 -> Rol.Administrador
+
+                    1 -> Rol.Despachador
+
+                    else -> Rol.Operador
+                }
+
+            // ========================
+            // NUEVO USUARIO
+            // ========================
+
             if (existente == null) {
 
                 if (passVal.isEmpty()) {
@@ -375,27 +480,6 @@ class ShellActivity : AppCompatActivity() {
 
                     return@setOnClickListener
                 }
-            }
-
-            // ========================
-            // ROL
-            // ========================
-
-            val rolSel =
-                when (spRol.selectedItemPosition) {
-
-                    0 -> Rol.Administrador
-
-                    1 -> Rol.Despachador
-
-                    else -> Rol.Operador
-                }
-
-            // ========================
-            // CREAR NUEVO
-            // ========================
-
-            if (existente == null) {
 
                 val token =
                     SessionRepository.accessToken
@@ -411,8 +495,6 @@ class ShellActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
 
-                // Evitar doble clic mientras
-                // se está guardando.
                 btnGuardar.isEnabled = false
 
                 AdminApiClient.crearUsuarioAsync(
@@ -455,16 +537,77 @@ class ShellActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            // ===================================
-            // EDICIÓN
-            // Todavía sigue pendiente de conectar
-            // ===================================
+            // ========================
+            // EDITAR USUARIO
+            // ========================
 
-            Toast.makeText(
-                this,
-                "La edición se conectará en el siguiente paso.",
-                Toast.LENGTH_SHORT
-            ).show()
+            if (
+                passVal.isNotEmpty() &&
+                passVal.length < 8
+            ) {
+
+                etPassword.error =
+                    "La contraseña debe tener al menos 8 caracteres"
+
+                etPassword.requestFocus()
+
+                return@setOnClickListener
+            }
+
+            val token =
+                SessionRepository.accessToken
+
+            if (token.isNullOrBlank()) {
+
+                Toast.makeText(
+                    this,
+                    "No se encontró la sesión.",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                return@setOnClickListener
+            }
+
+            btnGuardar.isEnabled = false
+
+            AdminApiClient.actualizarUsuarioAsync(
+                token = token,
+                id = existente.id,
+                nombre = nombreVal,
+                correo = correoVal,
+                password = passVal,
+                rol = rolSel,
+                activo = existente.activo
+            ) { result ->
+
+                runOnUiThread {
+
+                    when (result) {
+
+                        is ActualizarUsuarioResult.Ok -> {
+
+                            Toast.makeText(
+                                this,
+                                "Usuario actualizado correctamente",
+                                Toast.LENGTH_SHORT
+                            ).show()
+
+                            showUsuarios()
+                        }
+
+                        is ActualizarUsuarioResult.Error -> {
+
+                            btnGuardar.isEnabled = true
+
+                            Toast.makeText(
+                                this,
+                                result.mensaje,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            }
         }
 
         btnCancelar.setOnClickListener { showUsuarios() }

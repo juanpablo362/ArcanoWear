@@ -38,4 +38,5 @@ dependencies {
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.core.ktx)
     implementation(libs.material)
+    implementation("com.squareup.okhttp3:okhttp:5.3.0")
 }
