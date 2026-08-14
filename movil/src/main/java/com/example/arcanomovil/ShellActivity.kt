@@ -35,6 +35,11 @@ import android.util.Patterns
 import com.example.arcanomovil.data.CrearUsuarioResult
 import com.example.arcanomovil.data.ActualizarUsuarioResult
 import com.example.arcanomovil.data.ToggleUsuarioResult
+import com.example.arcanomovil.data.MesasApiClient
+import com.example.arcanomovil.data.MesasResult
+import com.example.arcanomovil.data.CrearMesaResult
+import com.example.arcanomovil.data.CambiarEstadoMesaResult
+
 class ShellActivity : AppCompatActivity() {
 
     private lateinit var contentContainer: FrameLayout
@@ -615,44 +620,335 @@ class ShellActivity : AppCompatActivity() {
     }
 
     private fun showMesas() {
+
         contentContainer.removeAllViews()
-        val view = layoutInflater.inflate(R.layout.content_mesas, contentContainer, false)
-        bindHeader(view, getString(R.string.titulo_mesas), getString(R.string.btn_nueva_mesa)) {
-            MockMesasRepository.agregar()
-            Toast.makeText(this, R.string.mesa_agregada, Toast.LENGTH_SHORT).show()
-            showMesas()
+
+        val view =
+            layoutInflater.inflate(
+                R.layout.content_mesas,
+                contentContainer,
+                false
+            )
+
+        val lista =
+            view.findViewById<LinearLayout>(
+                R.id.listaMesas
+            )
+
+        /*
+         * Aquí guardamos temporalmente
+         * las mesas que llegaron de la API.
+         */
+        var numerosMesasActuales: List<Int> = emptyList()
+
+        var mesasCargadas = false
+
+        // =========================
+        // NUEVA MESA
+        // =========================
+
+        bindHeader(
+            view,
+            getString(
+                R.string.titulo_mesas
+            ),
+            getString(
+                R.string.btn_nueva_mesa
+            )
+        ) {
+
+            if (!mesasCargadas) {
+
+                Toast.makeText(
+                    this,
+                    "Espera a que terminen de cargar las mesas.",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                return@bindHeader
+            }
+
+            val token =
+                SessionRepository.accessToken
+
+            if (token.isNullOrBlank()) {
+
+                Toast.makeText(
+                    this,
+                    "No se encontró la sesión.",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                return@bindHeader
+            }
+
+            /*
+             * Conservamos el comportamiento
+             * de tu interfaz:
+             *
+             * Mesa mayor + 1
+             */
+            val siguienteNumero =
+                (numerosMesasActuales.maxOrNull() ?: 0) + 1
+
+            MesasApiClient.crearMesaAsync(
+                token = token,
+                numero = siguienteNumero
+            ) { result ->
+
+                runOnUiThread {
+
+                    when (result) {
+
+                        is CrearMesaResult.Ok -> {
+
+                            Toast.makeText(
+                                this,
+                                "Mesa $siguienteNumero creada",
+                                Toast.LENGTH_SHORT
+                            ).show()
+
+                            /*
+                             * Volvemos a consultar
+                             * PostgreSQL.
+                             */
+                            showMesas()
+                        }
+
+                        is CrearMesaResult.Error -> {
+
+                            Toast.makeText(
+                                this,
+                                result.mensaje,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            }
         }
 
-        val lista = view.findViewById<LinearLayout>(R.id.listaMesas)
-        for (mesa in MockMesasRepository.todas()) {
-            val item = layoutInflater.inflate(R.layout.item_mesa, lista, false)
-            item.findViewById<TextView>(R.id.tvMesa).text =
-                getString(R.string.mesa_format, mesa.numero)
-            val tvEstado = item.findViewById<TextView>(R.id.tvEstadoMesa)
-            when (mesa.estado) {
-                EstadoMesa.Disponible -> {
-                    tvEstado.text = getString(R.string.mesa_disponible)
-                    tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_op_fg))
-                    tvEstado.setBackgroundResource(R.drawable.bg_chip_op)
-                }
-                EstadoMesa.Ocupada -> {
-                    tvEstado.text = getString(R.string.mesa_ocupada)
-                    tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_amber))
-                    tvEstado.setBackgroundResource(R.drawable.bg_chip_amber)
-                }
-                EstadoMesa.Reservada -> {
-                    tvEstado.text = getString(R.string.mesa_reservada)
-                    tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_desp_fg))
-                    tvEstado.setBackgroundResource(R.drawable.bg_chip_desp)
-                }
-            }
-            item.setOnClickListener {
-                MockMesasRepository.cicloEstado(mesa.id)
-                showMesas()
-            }
-            lista.addView(item)
-        }
         contentContainer.addView(view)
+
+        // =========================
+        // TOKEN
+        // =========================
+
+        val token =
+            SessionRepository.accessToken
+
+        if (token.isNullOrBlank()) {
+
+            Toast.makeText(
+                this,
+                "No se encontró la sesión.",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        // =========================
+        // CARGAR MESAS
+        // =========================
+
+        MesasApiClient.listarMesasAsync(
+            token
+        ) { result ->
+
+            runOnUiThread {
+
+                when (result) {
+
+                    is MesasResult.Ok -> {
+
+                        numerosMesasActuales =
+                            result.mesas.map { mesa ->
+                                mesa.numero
+                            }
+
+                        mesasCargadas =
+                            true
+
+                        lista.removeAllViews()
+
+                        for (mesa in result.mesas) {
+
+                            val item =
+                                layoutInflater.inflate(
+                                    R.layout.item_mesa,
+                                    lista,
+                                    false
+                                )
+
+                            item.findViewById<TextView>(
+                                R.id.tvMesa
+                            ).text =
+                                getString(
+                                    R.string.mesa_format,
+                                    mesa.numero
+                                )
+
+                            val tvEstado =
+                                item.findViewById<TextView>(
+                                    R.id.tvEstadoMesa
+                                )
+
+                            // =====================
+                            // ESTILO DEL ESTADO
+                            // =====================
+
+                            when (mesa.estado) {
+
+                                EstadoMesa.Disponible -> {
+
+                                    tvEstado.text =
+                                        getString(
+                                            R.string.mesa_disponible
+                                        )
+
+                                    tvEstado.setTextColor(
+                                        ContextCompat.getColor(
+                                            this,
+                                            R.color.arcano_chip_op_fg
+                                        )
+                                    )
+
+                                    tvEstado.setBackgroundResource(
+                                        R.drawable.bg_chip_op
+                                    )
+                                }
+
+                                EstadoMesa.Ocupada -> {
+
+                                    tvEstado.text =
+                                        getString(
+                                            R.string.mesa_ocupada
+                                        )
+
+                                    tvEstado.setTextColor(
+                                        ContextCompat.getColor(
+                                            this,
+                                            R.color.arcano_amber
+                                        )
+                                    )
+
+                                    tvEstado.setBackgroundResource(
+                                        R.drawable.bg_chip_amber
+                                    )
+                                }
+
+                                EstadoMesa.Reservada -> {
+
+                                    tvEstado.text =
+                                        getString(
+                                            R.string.mesa_reservada
+                                        )
+
+                                    tvEstado.setTextColor(
+                                        ContextCompat.getColor(
+                                            this,
+                                            R.color.arcano_chip_desp_fg
+                                        )
+                                    )
+
+                                    tvEstado.setBackgroundResource(
+                                        R.drawable.bg_chip_desp
+                                    )
+                                }
+                            }
+
+                            // =========================
+                            // CAMBIAR ESTADO AL TOCAR
+                            // =========================
+
+                            item.setOnClickListener {
+
+                                val nuevoEstado =
+                                    when (mesa.estado) {
+
+                                        EstadoMesa.Disponible ->
+                                            EstadoMesa.Ocupada
+
+                                        EstadoMesa.Ocupada ->
+                                            EstadoMesa.Reservada
+
+                                        EstadoMesa.Reservada ->
+                                            EstadoMesa.Disponible
+                                    }
+
+                                /*
+                                 * Evita doble toque mientras
+                                 * se ejecuta el PATCH.
+                                 */
+                                item.isEnabled = false
+
+                                MesasApiClient
+                                    .cambiarEstadoAsync(
+                                        token = token,
+                                        id = mesa.id,
+                                        estado = nuevoEstado
+                                    ) { cambioResult ->
+
+                                        runOnUiThread {
+
+                                            when (
+                                                cambioResult
+                                            ) {
+
+                                                is CambiarEstadoMesaResult.Ok -> {
+
+                                                    /*
+                                                     * Recargamos las mesas
+                                                     * directamente de la API.
+                                                     */
+                                                    showMesas()
+                                                }
+
+                                                is CambiarEstadoMesaResult.Error -> {
+
+                                                    item.isEnabled =
+                                                        true
+
+                                                    Toast.makeText(
+                                                        this,
+                                                        cambioResult.mensaje,
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
+                                            }
+                                        }
+                                    }
+                            }
+
+                            lista.addView(
+                                item
+                            )
+                        }
+
+                        if (
+                            result.mesas.isEmpty()
+                        ) {
+
+                            Toast.makeText(
+                                this,
+                                "No hay mesas registradas.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+
+                    is MesasResult.Error -> {
+
+                        Toast.makeText(
+                            this,
+                            result.mensaje,
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
     }
 
     private fun showOrdenesPorRol() {
