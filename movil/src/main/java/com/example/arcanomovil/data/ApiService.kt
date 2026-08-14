@@ -8,18 +8,15 @@ import retrofit2.http.Path
 
 interface ApiService {
 
-    // 1. Endpoint para obtener el historial del día (Rol: Despachador)
-    @GET("api/Pedidos/historial-despachador")
-    suspend fun obtenerHistorialDia(): Response<List<HistorialPedidoResponseDto>>
+    @GET("api/Salon/despachador/ordenes-activas")
+    suspend fun obtenerOrdenesActivasSalon(): Response<List<OrdenSalonGestionDto>>
 
-    // 2. Endpoint para cambiar el estado
-    @PATCH("api/Pedidos/{id}/estado")
-    suspend fun actualizarEstado(
+    @PATCH("api/Salon/ordenes/{id}/estado")
+    suspend fun actualizarEstadoSalon(
         @Path("id") id: Int,
-        @Body nuevoEstado: String
+        @Body dto: OrdenSalonEstadoDto
     ): Response<Any>
 
-    // 3. Endpoint para obtener las órdenes activas (Solo Salón)
-    @GET("api/Pedidos/activas-salon")
-    suspend fun obtenerOrdenesActivasSalon(): Response<List<PedidoDashboardDto>>
+    @GET("api/Salon/despachador/historial-dia")
+    suspend fun obtenerHistorialDia(): Response<List<HistorialPedidoResponseDto>>
 }

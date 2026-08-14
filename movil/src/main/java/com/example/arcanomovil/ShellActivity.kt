@@ -27,8 +27,8 @@ import com.example.arcanomovil.data.MetodoPago
 import com.example.arcanomovil.data.MockMesasRepository
 import com.example.arcanomovil.data.MockOrdenesRepository
 import com.example.arcanomovil.data.MockProductosRepository
-import com.example.arcanomovil.data.OrdenPhone
-import com.example.arcanomovil.data.PedidoDashboardDto
+import com.example.arcanomovil.data.OrdenSalonEstadoDto
+import com.example.arcanomovil.data.OrdenSalonGestionDto
 import com.example.arcanomovil.data.ProductoMenu
 import com.example.arcanomovil.data.Rol
 import com.example.arcanomovil.data.SessionRepository
@@ -530,11 +530,13 @@ class ShellActivity : AppCompatActivity() {
                         if (filtroGestion != null) {
                             val estadoFiltroStr = when (filtroGestion) {
                                 EstadoOrdenPhone.Pendiente -> "Pendiente"
-                                EstadoOrdenPhone.EnPreparacion -> "En Preparación"
-                                EstadoOrdenPhone.Listo -> "Lista para entregar"
+                                EstadoOrdenPhone.EnPreparacion -> "En preparacion"
+                                EstadoOrdenPhone.Listo -> "Listo"
                                 else -> ""
                             }
-                            items = items.filter { it.estado.equals(estadoFiltroStr, ignoreCase = true) }
+                            items = items.filter {
+                                normalizarEstadoApi(it.estado) == normalizarEstadoApi(estadoFiltroStr)
+                            }
                         }
 
                         vacio.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
@@ -553,28 +555,20 @@ class ShellActivity : AppCompatActivity() {
         contentContainer.addView(view)
     }
 
-    private fun buildGestionItemApi(dto: PedidoDashboardDto, parent: LinearLayout): View {
+    private fun buildGestionItemApi(dto: OrdenSalonGestionDto, parent: LinearLayout): View {
         val item = layoutInflater.inflate(R.layout.item_orden_gestion, parent, false)
-        val idNumerico = dto.id.filter { it.isDigit() }.toIntOrNull() ?: 0
+        val mesaNum = dto.numeroMesa ?: dto.idPedido
 
-        item.findViewById<TextView>(R.id.tvMesaNum).text = idNumerico.toString()
-        item.findViewById<TextView>(R.id.tvMesaTitulo).text = dto.cliente.nombre
-        item.findViewById<TextView>(R.id.tvPersonas).text = "" // Si la API no lo trae, se deja vacío
-        item.findViewById<TextView>(R.id.tvHora).text = dto.horaRecibido
-        item.findViewById<TextView>(R.id.tvProductos).text = dto.productos.joinToString("\n") {
-            "${it.cantidad}x ${it.nombre}"
-        }
+        item.findViewById<TextView>(R.id.tvMesaNum).text = mesaNum.toString()
+        item.findViewById<TextView>(R.id.tvMesaTitulo).text =
+            dto.numeroMesa?.let { getString(R.string.mesa_format, it) }
+                ?: getString(R.string.orden_format, dto.idPedido)
+        item.findViewById<TextView>(R.id.tvPersonas).text = dto.operadorNombre.orEmpty()
+        item.findViewById<TextView>(R.id.tvHora).text = formatearHoraApi(dto.creado)
+        item.findViewById<TextView>(R.id.tvProductos).text = dto.productos.joinToString("\n")
 
         val tvEstado = item.findViewById<TextView>(R.id.tvEstado)
-        val estadoEnum = when (dto.estado.lowercase()) {
-            "pendiente" -> EstadoOrdenPhone.Pendiente
-            "en preparación", "en preparacion" -> EstadoOrdenPhone.EnPreparacion
-            "lista para entregar", "listo" -> EstadoOrdenPhone.Listo
-            "entregado" -> EstadoOrdenPhone.Entregado
-            "pagado" -> EstadoOrdenPhone.Pagado
-            "cancelado" -> EstadoOrdenPhone.Cancelado
-            else -> EstadoOrdenPhone.Pendiente
-        }
+        val estadoEnum = estadoApiToEnum(dto.estado)
         bindEstadoOrden(tvEstado, estadoEnum)
 
         val btnAvanzar = item.findViewById<TextView>(R.id.btnAvanzar)
@@ -583,11 +577,11 @@ class ShellActivity : AppCompatActivity() {
 
         btnAvanzar.setOnClickListener {
             val siguienteEstado = if (estadoEnum == EstadoOrdenPhone.Pendiente) {
-                "En Preparación"
+                "En preparacion"
             } else {
-                "Lista para entregar"
+                "Listo"
             }
-            actualizarEstadoApi(idNumerico, siguienteEstado)
+            actualizarEstadoApi(dto.idPedido, siguienteEstado)
         }
         return item
     }
@@ -595,10 +589,13 @@ class ShellActivity : AppCompatActivity() {
     private fun actualizarEstadoApi(pedidoId: Int, nuevoEstado: String) {
         lifecycleScope.launch {
             try {
-                val response = ApiClient.apiService.actualizarEstado(pedidoId, nuevoEstado)
+                val response = ApiClient.apiService.actualizarEstadoSalon(
+                    pedidoId,
+                    OrdenSalonEstadoDto(estado = nuevoEstado)
+                )
                 if (response.isSuccessful) {
-                    Toast.makeText(this@ShellActivity, "Cambiado a: $nuevoEstado", Toast.LENGTH_SHORT).show()
-                    showGestionOrdenes() // Refrescar la vista actual de gestión
+                    Toast.makeText(this@ShellActivity, "Estado actualizado", Toast.LENGTH_SHORT).show()
+                    showGestionOrdenes()
                 } else {
                     Toast.makeText(this@ShellActivity, "Transición no válida", Toast.LENGTH_SHORT).show()
                 }
@@ -606,6 +603,25 @@ class ShellActivity : AppCompatActivity() {
                 Toast.makeText(this@ShellActivity, "Error de conexión", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    private fun normalizarEstadoApi(estado: String): String =
+        estado.trim().lowercase().replace(" ", "")
+
+    private fun estadoApiToEnum(estado: String): EstadoOrdenPhone = when (normalizarEstadoApi(estado)) {
+        "pendiente" -> EstadoOrdenPhone.Pendiente
+        "enpreparacion" -> EstadoOrdenPhone.EnPreparacion
+        "listo" -> EstadoOrdenPhone.Listo
+        "recogida" -> EstadoOrdenPhone.Recogida
+        "entregado" -> EstadoOrdenPhone.Entregado
+        "pagado" -> EstadoOrdenPhone.Pagado
+        "cancelado" -> EstadoOrdenPhone.Cancelado
+        else -> EstadoOrdenPhone.Pendiente
+    }
+
+    private fun formatearHoraApi(fechaIso: String): String {
+        val horaPart = fechaIso.split("T").getOrNull(1)?.take(5)
+        return horaPart ?: fechaIso
     }
 
     private fun bindEstadoOrden(tv: TextView, estado: EstadoOrdenPhone) {
@@ -816,17 +832,18 @@ class ShellActivity : AppCompatActivity() {
 
     private fun buildHistorialItemApi(dto: HistorialPedidoResponseDto, parent: LinearLayout): View {
         val item = layoutInflater.inflate(R.layout.item_orden, parent, false)
-        item.findViewById<TextView>(R.id.tvMesa).text = "Mesero: ${dto.nombreMesero}"
+        val mesaTxt = dto.numeroMesa?.let { getString(R.string.mesa_format, it) }
+            ?: "Mesero: ${dto.nombreMesero}"
+        item.findViewById<TextView>(R.id.tvMesa).text = mesaTxt
         item.findViewById<TextView>(R.id.tvOrden).text = "Orden #${dto.pedidoId}"
         item.findViewById<TextView>(R.id.tvFecha).text = dto.fecha.split("T").firstOrNull() ?: dto.fecha
 
         val productosStr = dto.productos.joinToString(", ")
-        item.findViewById<TextView>(R.id.tvTotal).text = if (productosStr.length > 25) productosStr.take(25) + "..." else productosStr
+        item.findViewById<TextView>(R.id.tvTotal).text =
+            if (productosStr.length > 25) productosStr.take(25) + "..." else productosStr
 
         val tvEstado = item.findViewById<TextView>(R.id.tvEstado)
-        tvEstado.text = dto.estado
-        tvEstado.setTextColor(ContextCompat.getColor(this, R.color.arcano_chip_desp_fg))
-        tvEstado.setBackgroundResource(R.drawable.bg_chip_desp)
+        bindEstadoOrden(tvEstado, estadoApiToEnum(dto.estado))
 
         return item
     }

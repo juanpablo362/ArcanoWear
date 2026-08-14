@@ -199,8 +199,8 @@ object AdminUsuariosApiClient {
     ): HttpURLConnection {
         return (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 15000
-            readTimeout = 20000
+            connectTimeout = 45000
+            readTimeout = 60000
             doInput = true
             doOutput = hasBody
             setRequestProperty("Authorization", "Bearer $token")

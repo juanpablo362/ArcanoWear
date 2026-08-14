@@ -86,30 +86,20 @@ data class HistorialPedidoResponseDto(
     val nombreMesero: String,
     val fecha: String,
     val estado: String,
+    val productos: List<String>,
+    val numeroMesa: Int? = null
+)
+
+data class OrdenSalonGestionDto(
+    val idPedido: Int,
+    val estado: String,
+    val total: Double,
+    val creado: String,
+    val numeroMesa: Int?,
+    val operadorNombre: String?,
     val productos: List<String>
 )
 
-data class ClienteResumenDto(
-    val nombre: String,
-    val telefono: String,
-    val direccion: String
-)
-
-data class ProductoResumenDto(
-    val cantidad: Int,
-    val nombre: String,
-    val nota: String?,
-    val ingredientes: String
-)
-
-data class PedidoDashboardDto(
-    val id: String,
-    val estado: String,
-    val tipoEntrega: String,
-    val urgente: Boolean,
-    val horaRecibido: String,
-    val horaEntrega: String,
-    val cliente: ClienteResumenDto,
-    val productos: List<ProductoResumenDto>,
-    val total: Double
+data class OrdenSalonEstadoDto(
+    val estado: String
 )

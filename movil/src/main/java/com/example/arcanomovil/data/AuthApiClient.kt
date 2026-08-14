@@ -34,8 +34,9 @@ object AuthApiClient {
         return try {
             connection = (URL(ApiConfig.LOGIN_URL).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 15000
-                readTimeout = 20000
+                // Azure App Service suele tardar 20–40s en despertar (cold start).
+                connectTimeout = 45000
+                readTimeout = 60000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
@@ -65,7 +66,13 @@ object AuthApiClient {
                 401 -> LoginResult.Error("Correo o contraseña incorrectos.")
                 else -> LoginResult.Error("Error del servidor ($code). Intenta de nuevo.")
             }
-        } catch (e: Exception) {
+        } catch (_: java.net.SocketTimeoutException) {
+            LoginResult.Error("La API tardó demasiado en responder. Azure puede estar despertando; intenta de nuevo.")
+        } catch (_: java.net.UnknownHostException) {
+            LoginResult.Error("No se pudo resolver el host de la API. Revisa internet.")
+        } catch (_: javax.net.ssl.SSLException) {
+            LoginResult.Error("Error TLS al conectar con la API.")
+        } catch (_: Exception) {
             LoginResult.Error("Sin conexión con la API. Revisa internet e intenta de nuevo.")
         } finally {
             connection?.disconnect()
