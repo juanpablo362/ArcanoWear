@@ -39,7 +39,8 @@ import com.example.arcanomovil.data.MesasApiClient
 import com.example.arcanomovil.data.MesasResult
 import com.example.arcanomovil.data.CrearMesaResult
 import com.example.arcanomovil.data.CambiarEstadoMesaResult
-
+import com.example.arcanomovil.data.HistorialApiClient
+import com.example.arcanomovil.data.HistorialResult
 class ShellActivity : AppCompatActivity() {
 
     private lateinit var contentContainer: FrameLayout
@@ -1264,33 +1265,207 @@ class ShellActivity : AppCompatActivity() {
     }
 
     private fun showHistorial() {
+
         contentContainer.removeAllViews()
-        val view = layoutInflater.inflate(R.layout.content_historial, contentContainer, false)
-        bindHeader(view, getString(R.string.titulo_historial))
 
-        val lista = view.findViewById<LinearLayout>(R.id.listaHistorial)
-        val vacio = view.findViewById<TextView>(R.id.tvVacio)
-        val etBuscar = view.findViewById<EditText>(R.id.etBuscar)
+        val view =
+            layoutInflater.inflate(
+                R.layout.content_historial,
+                contentContainer,
+                false
+            )
 
-        fun render(query: String) {
+        bindHeader(
+            view,
+            getString(
+                R.string.titulo_historial
+            )
+        )
+
+        val lista =
+            view.findViewById<LinearLayout>(
+                R.id.listaHistorial
+            )
+
+        val vacio =
+            view.findViewById<TextView>(
+                R.id.tvVacio
+            )
+
+        val etBuscar =
+            view.findViewById<EditText>(
+                R.id.etBuscar
+            )
+
+        /*
+         * Aquí almacenamos temporalmente
+         * el historial que llega de la API.
+         */
+        var historialActual:
+                List<OrdenPhone> = emptyList()
+
+        // =========================
+        // RENDER
+        // =========================
+
+        fun render(
+            query: String
+        ) {
+
             lista.removeAllViews()
-            val items = MockOrdenesRepository.buscarHistorial(query)
-            vacio.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+
+            val q =
+                query
+                    .trim()
+                    .lowercase()
+
+            val items =
+                if (q.isEmpty()) {
+
+                    historialActual
+
+                } else {
+
+                    historialActual.filter {
+
+                        it.mesa
+                            .toString()
+                            .contains(q) ||
+
+                                it.numeroOrden
+                                    .toString()
+                                    .contains(q)
+                    }
+                }
+
+            vacio.visibility =
+                if (items.isEmpty()) {
+                    View.VISIBLE
+                } else {
+                    View.GONE
+                }
+
             for (orden in items) {
-                lista.addView(buildOrdenItem(orden, lista))
+
+                lista.addView(
+                    buildOrdenItem(
+                        orden,
+                        lista
+                    )
+                )
             }
         }
 
-        etBuscar.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                render(s?.toString().orEmpty())
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
+        // =========================
+        // BUSCADOR
+        // =========================
 
-        render("")
-        contentContainer.addView(view)
+        etBuscar.addTextChangedListener(
+            object : TextWatcher {
+
+                override fun beforeTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    count: Int,
+                    after: Int
+                ) {
+                }
+
+                override fun onTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    before: Int,
+                    count: Int
+                ) {
+
+                    render(
+                        s
+                            ?.toString()
+                            .orEmpty()
+                    )
+                }
+
+                override fun afterTextChanged(
+                    s: Editable?
+                ) {
+                }
+            }
+        )
+
+        /*
+         * Agregamos primero la interfaz
+         * para que no aparezca una pantalla
+         * completamente vacía mientras
+         * carga la API.
+         */
+        contentContainer.addView(
+            view
+        )
+
+        // =========================
+        // TOKEN
+        // =========================
+
+        val token =
+            SessionRepository.accessToken
+
+        if (token.isNullOrBlank()) {
+
+            Toast.makeText(
+                this,
+                "No se encontró la sesión.",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        // =========================
+        // GET /api/Salon/ordenes
+        // =========================
+
+        HistorialApiClient
+            .obtenerHistorialAsync(
+                token
+            ) { result ->
+
+                runOnUiThread {
+
+                    when (result) {
+
+                        is HistorialResult.Ok -> {
+
+                            historialActual =
+                                result.ordenes
+
+                            /*
+                             * Respetamos cualquier texto
+                             * que el usuario ya haya
+                             * escrito mientras cargaba.
+                             */
+                            render(
+                                etBuscar.text
+                                    ?.toString()
+                                    .orEmpty()
+                            )
+                        }
+
+                        is HistorialResult.Error -> {
+
+                            historialActual =
+                                emptyList()
+
+                            render("")
+
+                            Toast.makeText(
+                                this,
+                                result.mensaje,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            }
     }
 
     private fun buildOrdenItem(orden: OrdenPhone, parent: LinearLayout): View {
