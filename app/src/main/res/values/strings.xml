@@ -13,11 +13,8 @@
     <string name="cancelar">Cancelar</string>
     <string name="sin_pendientes">Sin órdenes pendientes</string>
     <string name="producto_format">%1$dx %2$s</string>
-    <string name="login_title">Operador — Iniciar sesión</string>
-    <string name="hint_correo">Correo</string>
-    <string name="hint_password">Contraseña</string>
-    <string name="btn_login">Entrar</string>
-    <string name="login_campos_obligatorios">Completa correo y contraseña</string>
+    <string name="esperando_titulo">Esperando al teléfono</string>
+    <string name="esperando_cuerpo">Inicia sesión en el teléfono como Operador. El reloj se conecta solo cuando el móvil está cerca.</string>
     <string name="error_cargar_pendientes">Error al cargar pendientes</string>
     <string name="error_recoger">No se pudo confirmar recolección</string>
     <string name="error_entregar">No se pudo confirmar entrega</string>

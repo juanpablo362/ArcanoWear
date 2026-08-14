@@ -24,6 +24,10 @@ class LoginActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SessionRepository.usuarioActual?.let { usuario ->
+            irAShell(usuario.nombre, usuario.correo, usuario.rol.name)
+            return
+        }
         setContentView(R.layout.activity_login)
 
         etCorreo = findViewById(R.id.etCorreo)
@@ -65,14 +69,7 @@ class LoginActivity : AppCompatActivity() {
                     is LoginResult.Ok -> {
                         SessionRepository.guardar(result.sesion)
                         val usuario = result.sesion.usuario
-                        startActivity(
-                            Intent(this, ShellActivity::class.java).apply {
-                                putExtra(SessionExtras.NOMBRE, usuario.nombre)
-                                putExtra(SessionExtras.CORREO, usuario.correo)
-                                putExtra(SessionExtras.ROL, usuario.rol.name)
-                            }
-                        )
-                        finish()
+                        irAShell(usuario.nombre, usuario.correo, usuario.rol.name)
                     }
                     is LoginResult.Error -> mostrarError(result.mensaje)
                 }
@@ -88,6 +85,17 @@ class LoginActivity : AppCompatActivity() {
             if (activo) R.string.btn_login_loading else R.string.btn_login
         )
         if (activo) tvError.visibility = View.GONE
+    }
+
+    private fun irAShell(nombre: String, correo: String, rol: String) {
+        startActivity(
+            Intent(this, ShellActivity::class.java).apply {
+                putExtra(SessionExtras.NOMBRE, nombre)
+                putExtra(SessionExtras.CORREO, correo)
+                putExtra(SessionExtras.ROL, rol)
+            }
+        )
+        finish()
     }
 
     private fun mostrarError(mensaje: String) {

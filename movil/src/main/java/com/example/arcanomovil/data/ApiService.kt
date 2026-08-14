@@ -41,4 +41,16 @@ interface ApiService {
 
     @GET("api/Salon/despachador/historial-dia")
     suspend fun obtenerHistorialDia(): Response<List<HistorialPedidoResponseDto>>
+
+    @GET("api/Salon/watch/pendientes")
+    suspend fun watchPendientes(): Response<List<OrdenSalonListaDto>>
+
+    @GET("api/Salon/ordenes/{id}")
+    suspend fun obtenerOrden(@Path("id") id: Int): Response<OrdenSalonDetalleDto>
+
+    @POST("api/Salon/watch/ordenes/{id}/recoger")
+    suspend fun watchRecoger(@Path("id") id: Int): Response<Any>
+
+    @POST("api/Salon/watch/ordenes/{id}/entregar")
+    suspend fun watchEntregar(@Path("id") id: Int): Response<Any>
 }

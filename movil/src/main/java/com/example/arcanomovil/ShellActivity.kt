@@ -10,7 +10,9 @@ import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
@@ -51,6 +53,7 @@ import com.example.arcanomovil.data.ProductoMenu
 import com.example.arcanomovil.data.Rol
 import com.example.arcanomovil.data.SessionRepository
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import coil.load
 import kotlinx.coroutines.launch
 
 class ShellActivity : AppCompatActivity() {
@@ -506,6 +509,8 @@ class ShellActivity : AppCompatActivity() {
         val listaProductos = view.findViewById<LinearLayout>(R.id.listaProductosMenu)
         val tvTotal = view.findViewById<TextView>(R.id.tvTotalOrden)
         val btnRegistrar = view.findViewById<TextView>(R.id.btnRegistrarOrden)
+        val btnFiltro = view.findViewById<TextView>(R.id.btnFiltroCategoria)
+        var categoriaFiltro: String? = null
 
         fun mesasOrdenables() = mesasApiCache.filter {
             val e = it.estado.trim().lowercase()
@@ -552,12 +557,39 @@ class ShellActivity : AppCompatActivity() {
             }
         }
 
+        fun productosFiltrados(): List<ProductoDto> {
+            val filtro = categoriaFiltro
+            if (filtro.isNullOrBlank()) return productosApiCache
+            return productosApiCache.filter {
+                it.categoriaNombre.orEmpty().trim().equals(filtro, ignoreCase = true)
+            }
+        }
+
         fun renderProductosApi() {
             listaProductos.removeAllViews()
-            for (producto in productosApiCache) {
+            for (producto in productosFiltrados()) {
                 listaProductos.addView(buildProductoMenuItemApi(producto, listaProductos) { actualizarTotal() })
             }
             actualizarTotal()
+        }
+
+        btnFiltro.setOnClickListener {
+            val popup = PopupMenu(this, btnFiltro)
+            popup.menu.add(0, 0, 0, getString(R.string.filtro_todas))
+            val categorias = productosApiCache
+                .mapNotNull { it.categoriaNombre?.trim()?.takeIf { nombre -> nombre.isNotEmpty() } }
+                .distinct()
+                .sorted()
+            categorias.forEachIndexed { index, categoria ->
+                popup.menu.add(0, index + 1, index + 1, categoria)
+            }
+            popup.setOnMenuItemClickListener { item ->
+                categoriaFiltro = if (item.itemId == 0) null else item.title?.toString()
+                btnFiltro.text = categoriaFiltro ?: getString(R.string.filtro_todas)
+                renderProductosApi()
+                true
+            }
+            popup.show()
         }
 
         btnRegistrar.setOnClickListener {
@@ -625,6 +657,17 @@ class ShellActivity : AppCompatActivity() {
         val item = layoutInflater.inflate(R.layout.item_producto_menu, parent, false)
         item.findViewById<TextView>(R.id.tvNombreProducto).text = producto.nombre
         item.findViewById<TextView>(R.id.tvPrecioProducto).text = getString(R.string.precio_format, producto.precio)
+        val imgProducto = item.findViewById<ImageView>(R.id.imgProducto)
+        val imagenUrl = producto.imagenURL
+        if (imagenUrl.isNullOrBlank()) {
+            imgProducto.setImageDrawable(null)
+        } else {
+            imgProducto.load(imagenUrl) {
+                placeholder(R.drawable.bg_icon_circle)
+                error(R.drawable.bg_icon_circle)
+                crossfade(true)
+            }
+        }
         val tvCantidad = item.findViewById<TextView>(R.id.tvCantidad)
         fun sync() { tvCantidad.text = (cantidadesMenu[producto.id] ?: 0).toString() }
         sync()

@@ -11,7 +11,6 @@
     <string name="login_footer">Solo personal autorizado</string>
     <string name="login_error">Correo o contraseña incorrectos</string>
     <string name="login_campos_obligatorios">Correo y contraseña son obligatorios.</string>
-    <string name="demo_hint">Login real contra la API Arcano Pizza.\nRoles válidos: Administrador, Despachador u Operador.\nEl resto de pantallas sigue simulado.</string>
 
     <string name="nav_inicio">Inicio</string>
     <string name="nav_ordenes">Órdenes</string>
@@ -105,6 +104,7 @@
 
     <string name="titulo_nueva_orden">Nueva orden</string>
     <string name="label_mesa">Mesa</string>
+    <string name="label_productos">Productos</string>
     <string name="registrar_orden">Registrar orden</string>
     <string name="total_valor">Total  %1$s</string>
     <string name="orden_registrada">Orden registrada</string>

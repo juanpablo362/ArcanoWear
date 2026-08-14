@@ -8,21 +8,19 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.example.arcanowear.data.ApiClient
-import com.example.arcanowear.data.SessionRepository
+import com.example.arcanowear.wear.PhoneBridge
+import com.example.arcanowear.wear.WatchSessionWatcher
 import kotlinx.coroutines.launch
 
 class DetalleActivity : AppCompatActivity() {
 
     private var pedidoId: Int = 0
+    private lateinit var watcher: WatchSessionWatcher
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (SessionRepository.accessToken == null) {
-            finish()
-            return
-        }
         setContentView(R.layout.activity_detalle)
+        watcher = WatchSessionWatcher(this, requiereOperador = true)
 
         pedidoId = intent.getIntExtra(OrdenExtras.PEDIDO_ID, 0)
         if (pedidoId <= 0) {
@@ -38,10 +36,9 @@ class DetalleActivity : AppCompatActivity() {
         tvEstado.text = getString(R.string.estado_listo)
 
         lifecycleScope.launch {
-            try {
-                val response = ApiClient.apiService.obtenerOrden(pedidoId)
-                if (response.isSuccessful && response.body() != null) {
-                    val orden = response.body()!!
+            val result = PhoneBridge.obtenerOrden(this@DetalleActivity, pedidoId)
+            result.fold(
+                onSuccess = { orden ->
                     tvMesa.text = getString(R.string.mesa_format, orden.numeroMesa ?: 0)
                     val inflater = LayoutInflater.from(this@DetalleActivity)
                     for (linea in orden.lineas) {
@@ -50,35 +47,49 @@ class DetalleActivity : AppCompatActivity() {
                             getString(R.string.producto_format, linea.cantidad, linea.productoNombre)
                         listaProductos.addView(fila)
                     }
-                } else {
-                    Toast.makeText(this@DetalleActivity, "Orden no encontrada", Toast.LENGTH_SHORT).show()
+                },
+                onFailure = {
+                    Toast.makeText(
+                        this@DetalleActivity,
+                        it.message ?: "Orden no encontrada",
+                        Toast.LENGTH_SHORT
+                    ).show()
                     finish()
                 }
-            } catch (e: Exception) {
-                Toast.makeText(this@DetalleActivity, "Error de conexión", Toast.LENGTH_SHORT).show()
-                finish()
-            }
+            )
         }
 
         btnConfirmar.setOnClickListener {
             btnConfirmar.isEnabled = false
             lifecycleScope.launch {
-                try {
-                    val response = ApiClient.apiService.watchRecoger(pedidoId)
-                    if (response.isSuccessful) {
+                val result = PhoneBridge.recoger(this@DetalleActivity, pedidoId)
+                result.fold(
+                    onSuccess = {
                         val intent = Intent(this@DetalleActivity, EntregaActivity::class.java)
                         intent.putExtra(OrdenExtras.PEDIDO_ID, pedidoId)
                         startActivity(intent)
                         finish()
-                    } else {
-                        Toast.makeText(this@DetalleActivity, R.string.error_recoger, Toast.LENGTH_SHORT).show()
+                    },
+                    onFailure = {
+                        Toast.makeText(
+                            this@DetalleActivity,
+                            it.message ?: getString(R.string.error_recoger),
+                            Toast.LENGTH_SHORT
+                        ).show()
                         btnConfirmar.isEnabled = true
                     }
-                } catch (e: Exception) {
-                    Toast.makeText(this@DetalleActivity, R.string.error_recoger, Toast.LENGTH_SHORT).show()
-                    btnConfirmar.isEnabled = true
-                }
+                )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        watcher.start()
+    }
+
+    override fun onStop() {
+        watcher.stop()
+        super.onStop()
     }
 }

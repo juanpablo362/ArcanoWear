@@ -10,52 +10,55 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import com.example.arcanowear.data.ApiClient
 import com.example.arcanowear.data.OrdenSalonListaDto
-import com.example.arcanowear.data.SessionRepository
+import com.example.arcanowear.wear.PhoneBridge
+import com.example.arcanowear.wear.WatchSessionWatcher
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var listaPendientes: LinearLayout
     private lateinit var tvSinPendientes: TextView
+    private lateinit var watcher: WatchSessionWatcher
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (SessionRepository.accessToken == null) {
-            startActivity(Intent(this, LoginActivity::class.java))
-            finish()
-            return
-        }
         setContentView(R.layout.activity_main)
 
         listaPendientes = findViewById(R.id.listaPendientes)
         tvSinPendientes = findViewById(R.id.tvSinPendientes)
+        watcher = WatchSessionWatcher(this, requiereOperador = true)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        watcher.start()
+    }
+
+    override fun onStop() {
+        watcher.stop()
+        super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
-        if (SessionRepository.accessToken == null) {
-            startActivity(Intent(this, LoginActivity::class.java))
-            finish()
-            return
-        }
         cargarPendientes()
     }
 
     private fun cargarPendientes() {
         listaPendientes.removeAllViews()
         lifecycleScope.launch {
-            try {
-                val response = ApiClient.apiService.watchPendientes()
-                if (response.isSuccessful && response.body() != null) {
-                    renderPendientes(response.body()!!)
-                } else {
-                    Toast.makeText(this@MainActivity, R.string.error_cargar_pendientes, Toast.LENGTH_SHORT).show()
+            val result = PhoneBridge.pendientes(this@MainActivity)
+            result.fold(
+                onSuccess = { renderPendientes(it) },
+                onFailure = {
+                    Toast.makeText(
+                        this@MainActivity,
+                        it.message ?: getString(R.string.error_cargar_pendientes),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
-            } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, R.string.error_cargar_pendientes, Toast.LENGTH_SHORT).show()
-            }
+            )
         }
     }
 
